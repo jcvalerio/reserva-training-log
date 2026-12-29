@@ -1184,9 +1184,42 @@ describe("SessionRunner", () => {
 
       // The countdown is the skip: one tap returns the primary action.
       fireEvent.click(rest);
+      fireEvent(window, new Event("pageshow"));
       expect(screen.getByRole("button", { name: /^Guardar set/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Descanso, / })).toBeNull();
     });
+  });
+
+  it("counts suspended time and save latency without waiting for timer callbacks", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      const exercise = buildExercise({ restSeconds: 90, loggedSets: [] });
+      renderRunner({
+        exercises: [exercise],
+        saveSetAction: async () => {
+          clock.mockReturnValue(6000);
+          return { status: "saved", exercisePrescriptionId: exercise.id, setNumber: 1 };
+        },
+      });
+      fireEvent.submit(screen.getByRole("button", { name: "Guardar set 1" }).closest("form")!);
+      expect(await screen.findByText("Descanso 1:25 · Saltar")).toBeVisible();
+      clock.mockReturnValue(71000);
+      fireEvent(document, new Event("visibilitychange"));
+      expect(screen.getByText("Descanso 0:20 · Saltar")).toBeVisible();
+      clock.mockReturnValue(106000);
+      fireEvent(window, new Event("pageshow"));
+      fireEvent.focus(window);
+      expect(screen.getByRole("button", { name: "Guardar set 1" })).toBeVisible();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("shows the saved side and next side on resume", () => {
+    renderRunner({ exercises: [buildExercise({
+      isUnilateral: true, targetSets: 3, loggedSets: [buildSet({ side: "left" })],
+    })] });
+    expect(screen.getByText(/Guardada izq/)).toHaveTextContent("Guardada izq. 1 · 80kg × 10 reps · RIR 2 → Der. 1/3");
   });
 
   it("does not show a suggestion card when there is no previous performance", () => {
