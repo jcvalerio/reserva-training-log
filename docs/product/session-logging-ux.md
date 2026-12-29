@@ -1,8 +1,43 @@
 # Session Logging UX
 
-## Implemented (Slice 2)
+## Return to the next set — UX review, 2026-12-29
 
-The one-exercise-at-a-time flow described below is implemented at `/entrenar` (session picker, `src/app/entrenar/`) and `/entrenar/[sessionId]` (`src/app/entrenar/[sessionId]/session-runner.tsx`). Notes on where implementation diverges slightly from this doc:
+**Deadline and compact receipt implemented on branch, pending device validation.** The owner reported that locking the iPhone or opening another app pauses rest. The sketch below illustrates the intent. The runner keeps the existing target inputs, uses an arrow for the suggested next set and announces completion to screen readers as the save button returns. The field test below is still open.
+
+### What the athlete should see
+
+Imagine saving the second of four sets, opening Messages and returning 70 seconds into a 90-second rest. Keep the exercise, next target and last confirmed result together above the existing inputs. Use the existing button footprint.
+
+```text
+Press de banca                  3 de 4
+Última guardada · 80 kg × 8 · RIR 2
+Ahora · 80 kg × 8–10 · RIR 2
+
+[       Descanso 0:20 · Saltar       ]
+```
+
+After 105 seconds the same slot reads **Guardar set 3**. A quiet **Descanso cumplido** replaces the timing hint without moving the inputs. No dismissal, urgency colour or automatic save. English equivalents include “Last saved”, “Up next”, “Rest complete” and “Save set 3”. Reuse existing values and replace redundant copy to avoid growing the card.
+
+The key question on return is “Did I already log that?” A confirmed receipt answers it even after the countdown disappears. For unilateral work, label both sides explicitly, e.g. **Guardada · Izquierda 2/3** and **Ahora · Derecha 2/3**. Use the runner's side selection and pain-aware targets. Keep any pain warning visible ahead of the target. At the exercise boundary, show the pain question and next exercise instead of inventing another set. Keep extra sets opt-in.
+
+### First change — make elapsed time reliable
+
+In `session-runner.tsx`, `useRestTimer` subtracts one per timeout. Suspended callbacks lose elapsed time. The skip button also occupies the save slot, so stale time blocks the normal action. Preserve that stable layout and the existing exercise-change reset in the first patch.
+
+1. Capture the submission time per attempt. Activate its deadline only after a successful new set save. This counts network delay and a lock during submission. Discard failed attempts. An edit or rerender must never start a rest.
+2. Compute `max(0, ceil((deadlineMs - Date.now()) / 1000))` on each tick, on becoming visible, on focus and on pageshow. Reconcile immediately on success too. Clear callbacks and listeners on skip, expiry, exercise change and unmount. Ignore stale responses. Announce completion once, without reading every second aloud.
+3. Treat a discarded tab as a separate recovery case. In a follow-up, retain the deadline in session storage keyed by session, exercise and saved set ID. Return a stable ID from the save action first. Restore only against the latest matching active record. Clear on skip, deletion, exercise change or finish. Missing storage must leave logging usable. A locked-screen alert is a separate capability and outside this fix.
+
+### Acceptance and field test
+
+- Automate a wall-clock jump without running queued ticks. A 90 s rest shows 20 s at +70 and expires at +90 or later. Repeat resume events, skip then refocus, switch away and back, fail a save and delay confirmation beyond expiry. Verify no duplicate saves or completion signals.
+- On the Vercel preview at 390 × 844, repeat with lock and app switching, returning both early and late. Check the final set, a side change and a pain warning. Confirm no scroll is needed to identify the next action and no control jumps under the thumb.
+- With the three regular testers, ask “What did you save and what comes next?” after an interruption. Compare against the current runner. Record time to answer correctly, unnecessary skips, and duplicate or wrong-side logs. Aim for a correct answer within two seconds and zero erroneous saves. Do not optimize for shorter rests.
+- Record device, iOS version, preview revision, observed results and the decision in the implementation log. Promote only verified behavior to project status.
+
+## Historical implementation notes (Slice 2)
+
+The one-exercise-at-a-time flow described below is implemented at `/entrenar` (session picker, `src/app/entrenar/`) and `/entrenar/[sessionId]` (`src/app/entrenar/[sessionId]/session-runner.tsx`). The following notes describe that early release. See [project status](project-status.md) for current behavior.
 - No rest timer yet.
 - No exercise swap/modify action yet (substitution options are shown as read-only text on the exercise card).
 - "Weight defaults from plan or last set": the plan has no weight target field, so weight only defaults from the exercise's last logged set in the current session, otherwise blank.

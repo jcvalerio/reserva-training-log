@@ -152,22 +152,29 @@ export function SessionRunner({
     const firstIncomplete = exercises.findIndex((exercise) => !isExerciseComplete(exercise));
     return firstIncomplete === -1 ? Math.max(exercises.length - 1, 0) : firstIncomplete;
   });
-  const [saveState, formAction] = useActionState(saveSetAction, initialSaveSetState);
+  // Count time spent waiting for confirmation, even if the phone locks mid-save.
+  const [attempt, formAction] = useActionState(
+    async (previous: { result: SaveSetActionState; startedAt: number }, data: FormData) => {
+      const startedAt = Date.now();
+      return { startedAt, result: await saveSetAction(previous.result, data) };
+    },
+    { result: initialSaveSetState as SaveSetActionState, startedAt: 0 },
+  );
+  const saveState = attempt.result;
   const [targetSetsState, targetSetsFormAction] = useActionState(updateTargetSetsAction, initialUpdateTargetSetsState);
   const [substituteState, substituteFormAction] = useActionState(substituteExerciseAction, initialSubstituteState);
   const exerciseForTimer = exercises[exerciseIndex];
   const { remaining: restRemaining, skip: skipRest } = useRestTimer({
-    justSavedThisExercise: saveState.status === "saved" && saveState.exercisePrescriptionId === exerciseForTimer?.id,
-    saveState,
+    attempt,
+    exerciseId: exerciseForTimer?.id,
     restSeconds: exerciseForTimer?.restSeconds ?? 0,
-    exerciseIndex,
   });
 
   // A bonus set (logged past targetSets) reopens the same logging form for
   // exactly one more set, then collapses back to the "+ set extra" button —
   // repeatable, and reset whenever the exercise changes or a save lands.
   // Both resets adjust state during render (React's documented pattern),
-  // matching the exerciseIndex-reset approach useRestTimer already uses
+  // matching the exercise reset approach useRestTimer already uses
   // below, instead of a setState-in-effect.
   const [showBonusForm, setShowBonusForm] = useState(false);
   // The swap panel follows the same reset rule: moving to another exercise
@@ -761,6 +768,27 @@ export function SessionRunner({
             </span>
           ) : null}
         </p>
+        <p aria-live="polite" aria-atomic="true" className="mt-1 text-sm leading-5 text-emerald-300">
+          {lastSet ? (
+            <>
+              Guardada {lastSet.side === "left" ? "izq. " : lastSet.side === "right" ? "der. " : ""}
+              {lastSet.side === "left" ? leftCount : lastSet.side === "right" ? rightCount : lastSet.setNumber}
+              {" · "}
+              {lastSet.actualDurationSeconds !== null
+                ? formatDurationSeconds(lastSet.actualDurationSeconds)
+                : `${lastSet.actualWeightKg === null ? "" : formatKg(lastSet.actualWeightKg, 2) + " × "}${lastSet.actualReps} reps`}
+              {lastSet.rir !== null ? ` · RIR ${formatStoredRir(lastSet.rir)}` : ""}
+            </>
+          ) : "Primera serie"}
+          {isLoggingAllowed && !showBonusForm ? (
+            <span className="text-zinc-300">
+              {" → "}
+              {isUnilateral ? (defaultSide === "left" ? `Izq. ${leftCount + 1}` : `Der. ${rightCount + 1}`) : nextSetNumber}
+              /{currentExercise.targetSets}
+            </span>
+          ) : null}
+          {restRemaining === 0 ? <span className="sr-only"> Descanso cumplido</span> : null}
+        </p>
         {/* Plate build first, details second, and the order is the point.
             The build is durable configuration the athlete maintains across
             months and checks against the bar in front of them; the cue and
@@ -859,12 +887,6 @@ export function SessionRunner({
                 {saveState.message}
               </p>
             ) : null}
-            {justSavedThisExercise ? (
-              <p role="status" className="text-sm leading-6 text-emerald-300">
-                Set {saveState.setNumber} guardado.
-              </p>
-            ) : null}
-
             {/* The timer takes the button's own slot rather than appearing
                 above the form, which is what made the screen jump: it used to
                 render before the inputs, so saving a set pushed the whole form
@@ -2570,64 +2592,69 @@ function NumericStepperField({
   );
 }
 
-// Starts a non-blocking rest countdown the moment a new set is saved for the
-// exercise currently on screen. A ref (not just state) tracks which save was
-// already handled so navigating back to an exercise after the timer already
-// ran/was skipped doesn't restart it — only a genuinely new save does.
+// Only a new confirmed attempt can start rest. Returning to an exercise
+// or editing a set must never resurrect a skipped or expired countdown.
 function useRestTimer({
-  justSavedThisExercise,
-  saveState,
+  attempt,
+  exerciseId,
   restSeconds,
-  exerciseIndex,
 }: {
-  justSavedThisExercise: boolean;
-  saveState: SaveSetActionState;
+  attempt: { result: SaveSetActionState; startedAt: number };
+  exerciseId?: string;
   restSeconds: number;
-  exerciseIndex: number;
 }) {
+  const [handled, setHandled] = useState(attempt);
+  const [owner, setOwner] = useState(exerciseId);
+  const [deadline, setDeadline] = useState<number | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
-  const lastHandledSetRef = useRef<string | null>(null);
 
-  // Resetting on an exerciseIndex change during render (React's documented
-  // "adjusting state when a prop changes" pattern) instead of in an effect —
-  // avoids the extra render an effect-based reset would cause.
-  const [lastExerciseIndex, setLastExerciseIndex] = useState(exerciseIndex);
-  if (exerciseIndex !== lastExerciseIndex) {
-    setLastExerciseIndex(exerciseIndex);
-    if (remaining !== null) {
-      setRemaining(null);
-    }
+  if (owner !== exerciseId || handled !== attempt) {
+    const saved = attempt.result;
+    const start = handled !== attempt && saved.status === "saved" &&
+      saved.exercisePrescriptionId === exerciseId && restSeconds > 0;
+    setOwner(exerciseId);
+    setHandled(attempt);
+    setDeadline(start ? attempt.startedAt + restSeconds * 1000 : null);
+    setRemaining(start ? restSeconds : null);
   }
 
   useEffect(() => {
-    if (!justSavedThisExercise || saveState.status !== "saved" || restSeconds <= 0) {
-      return;
+    if (deadline === null) return;
+    const end = deadline;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Callbacks are wake-ups only. Safari can suspend them for the entire rest.
+    function refresh() {
+      clearTimeout(timer);
+      const ms = end - Date.now();
+      const seconds = Math.max(0, Math.ceil(ms / 1000));
+      setRemaining(seconds);
+      if (seconds === 0) {
+        setDeadline(null);
+      } else {
+        timer = setTimeout(refresh, ms - (seconds - 1) * 1000);
+      }
     }
-    const signature = `${saveState.exercisePrescriptionId}:${saveState.setNumber}`;
-    if (lastHandledSetRef.current === signature) {
-      return;
-    }
-    lastHandledSetRef.current = signature;
-    setRemaining(restSeconds);
-  }, [justSavedThisExercise, saveState, restSeconds]);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    window.addEventListener("focus", refresh);
+    refresh();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [deadline]);
 
   useEffect(() => {
-    if (remaining === null || remaining <= 0) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setRemaining((current) => (current !== null ? current - 1 : current));
-    }, 1000);
-    return () => clearTimeout(timer);
+    if (remaining === 0) navigator.vibrate?.(200);
   }, [remaining]);
 
-  useEffect(() => {
-    if (remaining === 0 && typeof navigator !== "undefined" && navigator.vibrate) {
-      navigator.vibrate(200);
-    }
-  }, [remaining]);
-
-  return { remaining, skip: () => setRemaining(null) };
+  function skip() {
+    setDeadline(null);
+    setRemaining(null);
+  }
+  return { remaining, skip };
 }
 
 function formatRestTime(totalSeconds: number) {

@@ -2,7 +2,11 @@
 
 Living checkpoint for small iterations. Update this after every task iteration so the project can be paused and resumed with context.
 
-## 2026-09-09 (latest) — Review fixes: the box disagreed with the instruction, CI could hand the OAuth hostname to a fork, a cache keyed on user input had no bound, and one story was told five times
+## 2026-12-29 (latest) — Resume rest after an interruption
+
+[Session logging UX](session-logging-ux.md) traces the reported pause to callback counting and proposes a deadline-based timer followed by a last-saved and next-set view. The runner now uses a submission-time deadline after a confirmed save and reconciles on visibility, focus and page return. A compact line replaces the transient save confirmation with the last logged result and suggested next set. Tests cover elapsed time during a slow save and suspension, plus unilateral context. Real iPhone checks, reload recovery and locked-screen alerts remain open.
+
+## 2026-09-09 — Review fixes: the box disagreed with the instruction, CI could hand the OAuth hostname to a fork, a cache keyed on user input had no bound, and one story was told five times
 
 Status: built on `feat/plate-load-assistant`. `lint`/`typecheck`/`test` (822 passing, +28)/`build` green. One migration (`0028`, dropping a redundant index). Not yet checked on a device.
 
