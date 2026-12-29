@@ -73,7 +73,7 @@ export type SaveSetActionState =
   // No painScore: pain is asked once per exercise, not once per set, so the
   // answer and the high-pain warning it drives belong to
   // RecordExercisePainActionState. See invariant 10 in data-model.md.
-  | { status: "saved"; exercisePrescriptionId: string; setNumber: number };
+  | { status: "saved"; exercisePrescriptionId: string; setNumber: number; setId?: string };
 
 export type RecordExercisePainActionState =
   | { status: "idle" }
@@ -110,7 +110,7 @@ export async function saveSetAction(
     return { status: "error", message: "Revisa los datos del set: hay valores fuera de rango." };
   }
 
-  const { setNumber } = await saveSetForSession({
+  const { setNumber, setId } = await saveSetForSession({
     workoutSessionId,
     exercisePrescriptionId,
     ...input,
@@ -120,7 +120,7 @@ export async function saveSetAction(
 
   revalidatePath(`/entrenar/${workoutSessionId}`);
 
-  return { status: "saved", exercisePrescriptionId, setNumber };
+  return { status: "saved", exercisePrescriptionId, setNumber, setId };
 }
 
 /**

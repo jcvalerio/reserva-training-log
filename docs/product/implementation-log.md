@@ -2,7 +2,11 @@
 
 Living checkpoint for small iterations. Update this after every task iteration so the project can be paused and resumed with context.
 
-## 2026-12-29 (latest) — Resume rest after an interruption
+## 2026-12-29 (latest) — Recover an adjusted rest after reload
+
+The owner tested PR #21 on a phone and merged it. This follow-up adds 15-second adjustments and restores an unexpired rest after a same-tab reload. Set numbers can be reused after deletion, so the save action returns the existing database ID. Only the deadline and exercise and set IDs go into session storage. No schema change. See [session logging UX](session-logging-ux.md) for the recovery checks. Device validation of this follow-up remains open.
+
+## 2026-12-29 — Resume rest after an interruption
 
 [Session logging UX](session-logging-ux.md) traces the reported pause to callback counting and proposes a deadline-based timer followed by a last-saved and next-set view. The runner now uses a submission-time deadline after a confirmed save and reconciles on visibility, focus and page return. A compact line replaces the transient save confirmation with the last logged result and suggested next set. Tests cover elapsed time during a slow save and suspension, plus unilateral context. Real iPhone checks, reload recovery and locked-screen alerts remain open.
 
