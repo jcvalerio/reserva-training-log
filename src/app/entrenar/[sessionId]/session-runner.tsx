@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 
-import { formatKg, roundKgValue } from "@/lib/format";
+import { formatKg, formatRestTime, roundKgValue } from "@/lib/format";
 
 import type { SetLoadingModelAction, SetPlateBuildAction } from "./plate-actions";
 import { PlateBuildSection, PlateStepLine } from "./plate-panel";
@@ -23,7 +23,7 @@ import {
   suggestNextWeightKg,
 } from "@/workouts/progression-view";
 import { reassignOptionsFor, type ReassignOption } from "@/workouts/exercise-reassignment";
-import { isExerciseComplete, plannedSetProgress } from "@/workouts/session-finish";
+import { isExerciseComplete, loggedSetCounts, nextUnfinishedIndex } from "@/workouts/session-finish";
 import type { PersonalRecord, PersonalRecordKind, SessionRecap } from "@/workouts/session-recap";
 import {
   isSymptomReason,
@@ -34,6 +34,7 @@ import {
 import type { ExerciseWithLoggedSets, SetLog, WorkoutSession } from "@/workouts/workout-repository";
 
 import { AppShell } from "../../app-shell";
+import { ExerciseNavigator } from "./exercise-navigator";
 import { useSetDrafts, type EditDraft, type SetDraft } from "./use-set-drafts";
 import { SubmitButton } from "../../submit-button";
 import { YoutubeTechniqueLink } from "../../youtube-technique-link";
@@ -153,7 +154,7 @@ export function SessionRunner({
     const firstIncomplete = exercises.findIndex((exercise) => !isExerciseComplete(exercise));
     return firstIncomplete === -1 ? Math.max(exercises.length - 1, 0) : firstIncomplete;
   });
-  const { draft, edit, clear } = useSetDrafts(session, exercises, exerciseIndex, initialExerciseId, setExerciseIndex);
+  const { draft, edit, clear, draftIds } = useSetDrafts(session, exercises, exerciseIndex, initialExerciseId, setExerciseIndex);
   const submission = useRef<string | null>(null);
   const [attempt, formAction, saving] = useActionState(
     async (previous: { result: SaveSetActionState; startedAt: number }, data: FormData) => {
@@ -300,7 +301,15 @@ export function SessionRunner({
     );
   }
 
-  const isLastExercise = exerciseIndex === exercises.length - 1;
+  function selectExercise(index: number) {
+    if (index === exerciseIndex || saving || !exercises[index]) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("ejercicio")) {
+      url.searchParams.set("ejercicio", exercises[index].id);
+      window.history.replaceState(window.history.state, "", url);
+    }
+    setExerciseIndex(index);
+  }
   // Drives the finish control's label ("faltan 2 ejercicios"). Counts the
   // whole session, not just what's ahead of the cursor — you can leave an
   // earlier exercise unfinished and navigate past it.
@@ -311,8 +320,9 @@ export function SessionRunner({
   const nextSetNumber = loggedCount + 1;
   const lastSet = currentExercise.loggedSets[loggedCount - 1];
   const isUnilateral = currentExercise.isUnilateral;
-  const leftCount = currentExercise.loggedSets.filter((set) => set.side === "left").length;
-  const rightCount = currentExercise.loggedSets.filter((set) => set.side === "right").length;
+  const counts = loggedSetCounts(currentExercise);
+  const leftCount = counts.isUnilateral ? counts.leftCount : 0;
+  const rightCount = counts.isUnilateral ? counts.rightCount : 0;
   const leftSideComplete = isUnilateral && leftCount >= currentExercise.targetSets;
   const rightSideComplete = isUnilateral && rightCount >= currentExercise.targetSets;
   // Whichever side has fewer logged sets goes next, same as before — only
@@ -349,6 +359,10 @@ export function SessionRunner({
 
   const exerciseTargetReached = isExerciseComplete(currentExercise);
   const isLoggingAllowed = !exerciseTargetReached || showBonusForm;
+  const pendingIndex = exerciseTargetReached ? nextUnfinishedIndex(exercises, exerciseIndex) : null;
+  const nextIndex = pendingIndex ?? exerciseIndex + 1;
+  const jumpingToPending = pendingIndex !== null && pendingIndex !== exerciseIndex + 1;
+  const canAdvance = !saving && nextIndex < exercises.length;
   // How many sets the plan would need to cover the bonus work just logged —
   // per side for unilateral (matching how targetSets is already interpreted
   // there), the running total otherwise. Offered as a one-tap "make this the
@@ -729,10 +743,12 @@ export function SessionRunner({
 
   return (
     <AppShell activeHref="/entrenar" backTo={{ href: "/entrenar", label: "Entrenar" }} showBrandBar={false}>
-      <ExerciseProgressBar
+      <ExerciseNavigator
         exercises={exercises}
         exerciseIndex={exerciseIndex}
-        exerciseName={currentExercise.exerciseNameEs}
+        draftIds={draftIds}
+        onSelect={selectExercise}
+        disabled={saving}
         restRemaining={restRemaining}
       />
 
@@ -807,13 +823,6 @@ export function SessionRunner({
           ) : null}
           {restRemaining === 0 ? <span className="sr-only"> Descanso cumplido</span> : null}
         </p>
-        {/* Plate build first, details second, and the order is the point.
-            The build is durable configuration the athlete maintains across
-            months and checks against the bar in front of them; the cue and
-            the substitution list are read once and remembered. Both keyed on
-            the exercise so "Siguiente ejercicio" reopens them closed, and
-            both prefixed because a bare exercise id is already a sibling's
-            key — colliding keys silently rendered two panels twice before. */}
         {showSubstitutePanel ? (
           <SubstituteExercisePanel
             sessionId={session.id}
@@ -900,29 +909,25 @@ export function SessionRunner({
               />
             )}
 
-            {/* No pain field here any more, deliberately. Asking 0–10 on every
-                set — pre-filled with 0, and required — produced 58 of 58 real
-                sets at exactly 0 across three athletes and a month of
-                training. The question is now asked once, after the exercise,
-                where an answer costs one tap and means something. */}
-
-            <div className="grid gap-1 text-sm font-medium text-zinc-300">
-              <div className="flex justify-between">
-                <label htmlFor="set-notes">Notas (opcional)</label>
-                {draft && !saving && (
-                  <button type="button" className="text-emerald-300" onClick={() => clear(currentExercise.id, draft.requestId)}>
-                    Descartar borrador
-                  </button>
-                )}
-              </div>
+            <div className="flex items-start gap-2">
               <textarea
-                id="set-notes"
+                aria-label="Notas (opcional)"
+                placeholder="Añadir nota"
                 name="notes"
-                rows={2}
-                className="input resize-none"
+                rows={1}
+                className="min-h-12 max-h-32 min-w-0 flex-1 resize-none rounded-xl border border-zinc-700 px-3 py-3 text-sm leading-5 text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-300 focus:outline-none [field-sizing:content]"
                 value={draft?.notes ?? ""}
                 onChange={event => edit({ notes: event.target.value })}
               />
+              {draft && !saving && (
+                <button
+                  type="button"
+                  className="min-h-12 w-24 shrink-0 rounded-xl text-xs font-semibold text-zinc-300 focus-visible:ring-2 focus-visible:ring-emerald-300"
+                  onClick={() => clear(currentExercise.id, draft.requestId)}
+                >
+                  Descartar borrador
+                </button>
+              )}
             </div>
 
             {saveState.status === "error" ? (
@@ -1015,8 +1020,8 @@ export function SessionRunner({
       <div className="mt-4 grid grid-cols-2 gap-3">
         <button
           type="button"
-          onClick={() => setExerciseIndex((index) => Math.max(index - 1, 0))}
-          disabled={exerciseIndex === 0}
+          onClick={() => selectExercise(exerciseIndex - 1)}
+          disabled={saving || exerciseIndex === 0}
           className="min-h-12 rounded-2xl bg-zinc-900 text-sm font-semibold text-zinc-300 ring-1 ring-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-40"
         >
           Anterior
@@ -1028,15 +1033,20 @@ export function SessionRunner({
             instead, so there is nothing to re-aim at. */}
         <button
           type="button"
-          onClick={() => setExerciseIndex((index) => Math.min(index + 1, exercises.length - 1))}
-          disabled={isLastExercise}
-          className={`min-h-12 rounded-2xl text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-100 ${
-            isLastExercise
+          onClick={() => selectExercise(nextIndex)}
+          disabled={!canAdvance}
+          className={`min-h-12 min-w-0 rounded-2xl text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-100 ${
+            !canAdvance
               ? "bg-zinc-900 text-zinc-600 ring-1 ring-zinc-800"
               : "bg-emerald-300 text-zinc-950"
           }`}
         >
-          Siguiente ejercicio
+          {jumpingToPending ? (
+            <span className="block px-2 py-1">
+              <span className="block text-xs">Pendiente · {nextIndex + 1}</span>{" "}
+              <span className="block truncate">{exercises[nextIndex].exerciseNameEs}</span>
+            </span>
+          ) : "Siguiente ejercicio"}
         </button>
       </div>
 
@@ -1296,70 +1306,6 @@ function FinishSessionLink({
       >
         Terminar entrenamiento
       </Link>
-    </div>
-  );
-}
-
-/**
- * Persistent identity for the exercise on screen. The card's own title is
- * unbounded distance away once sets, the "última vez" block and the logging
- * form have rendered — so on a long exercise the answer to "which one is
- * this?" is two screens up, exactly when fatigue is highest.
- *
- * The dot rail reuses isExerciseComplete, which the runner already computes
- * to seed the starting index, so "how much is left" is readable at a glance
- * without any new data. It pairs with the scroll-on-change effect rather than
- * replacing it: sticky alone would make an exercise change silent, since
- * nothing on screen would move.
- */
-function ExerciseProgressBar({
-  exercises,
-  exerciseIndex,
-  exerciseName,
-  restRemaining,
-}: {
-  exercises: ExerciseWithLoggedSets[];
-  exerciseIndex: number;
-  exerciseName: string;
-  restRemaining: number | null;
-}) {
-  const { done, total } = plannedSetProgress(exercises);
-  return (
-    <div className="sticky top-0 z-10 -mx-5 mt-5 grid gap-1 bg-zinc-950/95 px-5 py-2 text-xs font-semibold text-zinc-400 backdrop-blur">
-      <div className="flex min-w-0 items-center gap-2">
-        <p className="min-w-0 flex-1 truncate text-zinc-100">
-          <span className="text-zinc-400">{exerciseIndex + 1}/{exercises.length}</span> · {exerciseName}
-        </p>
-        {restRemaining !== null && (
-          <span role="timer" className="shrink-0 tabular-nums text-emerald-300">
-            {restRemaining > 0 ? `Descanso ${formatRestTime(restRemaining)}` : "Descanso cumplido"}
-          </span>
-        )}
-      </div>
-      <div className="flex min-w-0 items-center gap-3">
-        <ul aria-label="Progreso de ejercicios" className="flex min-w-0 flex-1 items-center gap-1">
-          {exercises.map((exercise, index) => {
-            const state =
-              index === exerciseIndex ? "En curso" : isExerciseComplete(exercise) ? "Completo" : "Pendiente";
-            return (
-              <li
-                key={exercise.id}
-                aria-label={`${exercise.exerciseNameEs}: ${state}`}
-                className={`h-1.5 w-1.5 shrink rounded-full ${
-                  index === exerciseIndex
-                    ? "bg-emerald-300 ring-2 ring-emerald-300/30"
-                    : isExerciseComplete(exercise)
-                      ? "bg-emerald-300/50"
-                      : "bg-zinc-700"
-                }`}
-              />
-            );
-          })}
-        </ul>
-        <span className="shrink-0 tabular-nums">
-          {done}/{total} series del plan
-        </span>
-      </div>
     </div>
   );
 }
@@ -2766,12 +2712,6 @@ function useRestTimer({
     setRest(current => current ? { ...current, deadline: current.deadline + delta * 1000 } : current);
   }
   return { remaining, skip, adjust };
-}
-
-function formatRestTime(totalSeconds: number) {
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
 function formatStoredRir(rir: number) {

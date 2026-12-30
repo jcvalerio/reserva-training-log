@@ -33,15 +33,31 @@ export type FinishSummary = {
 
 type ExerciseTarget = Pick<FinishExerciseInput, "isUnilateral" | "targetSets" | "loggedSets">;
 
-// Count planned logs, including each side separately. Bonus sets cannot
-// fill a missing slot on the other side or on another exercise.
-function exerciseProgress({ isUnilateral, targetSets, loggedSets }: ExerciseTarget) {
-  if (!isUnilateral) {
-    return { done: Math.min(loggedSets.length, targetSets), total: targetSets };
+export function loggedSetCounts({ isUnilateral, loggedSets }: ExerciseTarget) {
+  if (!isUnilateral) return { isUnilateral: false as const, loggedCount: loggedSets.length };
+  return {
+    isUnilateral: true as const,
+    leftCount: loggedSets.filter(set => set.side === "left").length,
+    rightCount: loggedSets.filter(set => set.side === "right").length,
+  };
+}
+
+function exerciseProgress(exercise: ExerciseTarget) {
+  const counts = loggedSetCounts(exercise);
+  const target = exercise.targetSets;
+  if (!counts.isUnilateral) return { done: Math.min(counts.loggedCount, target), total: target };
+  return {
+    done: Math.min(counts.leftCount, target) + Math.min(counts.rightCount, target),
+    total: target * 2,
+  };
+}
+
+export function nextUnfinishedIndex(exercises: ExerciseTarget[], current: number) {
+  for (let offset = 1; offset < exercises.length; offset++) {
+    const index = (current + offset) % exercises.length;
+    if (!isExerciseComplete(exercises[index])) return index;
   }
-  const left = loggedSets.filter(set => set.side === "left").length;
-  const right = loggedSets.filter(set => set.side === "right").length;
-  return { done: Math.min(left, targetSets) + Math.min(right, targetSets), total: targetSets * 2 };
+  return null;
 }
 
 export function plannedSetProgress(exercises: ExerciseTarget[]) {
@@ -82,25 +98,12 @@ export function buildFinishSummary(
 ): FinishSummary {
   const unfinished = exercises
     .filter((exercise) => !isExerciseComplete(exercise))
-    .map((exercise): UnfinishedExercise => {
-      if (!exercise.isUnilateral) {
-        return {
-          id: exercise.id,
-          exerciseNameEs: exercise.exerciseNameEs,
-          targetSets: exercise.targetSets,
-          isUnilateral: false,
-          loggedCount: exercise.loggedSets.length,
-        };
-      }
-      return {
-        id: exercise.id,
-        exerciseNameEs: exercise.exerciseNameEs,
-        targetSets: exercise.targetSets,
-        isUnilateral: true,
-        leftCount: exercise.loggedSets.filter((set) => set.side === "left").length,
-        rightCount: exercise.loggedSets.filter((set) => set.side === "right").length,
-      };
-    });
+    .map((exercise): UnfinishedExercise => ({
+      id: exercise.id,
+      exerciseNameEs: exercise.exerciseNameEs,
+      targetSets: exercise.targetSets,
+      ...loggedSetCounts(exercise),
+    }));
 
   // Sets missing weight or reps are skipped rather than read as zero. Mid
   // session this is reachable in a way the completed recap never is — a

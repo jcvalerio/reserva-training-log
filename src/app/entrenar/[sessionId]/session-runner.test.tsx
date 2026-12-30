@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlanSessionTemplate } from "@/plans/plan-repository";
 import { toDisplayRir } from "@/training/rir";
@@ -370,6 +370,83 @@ describe("set draft recovery", () => {
     expect(ids[1]).toBe(ids[0]);
     expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("");
     expect(sessionStorage.getItem("reserva:drafts:session-1")).not.toContain("Pausa");
+  });
+});
+
+describe("exercise navigation", () => {
+  const exercises = [
+    buildExercise({ id: "a", exerciseNameEs: "Remo" }),
+    buildExercise({ id: "b", exerciseNameEs: "Press", targetSets: 1, loggedSets: [buildSet()] }),
+    buildExercise({ id: "c", exerciseNameEs: "Zancada", isUnilateral: true, painSensitive: true,
+      loggedSets: [buildSet({ side: "left" })] }),
+  ];
+
+  const { showModal, close } = HTMLDialogElement.prototype;
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+      this.dispatchEvent(new Event("close"));
+    };
+  });
+
+  afterEach(() => {
+    Object.assign(HTMLDialogElement.prototype, { showModal, close });
+  });
+
+  function openList() {
+    fireEvent.click(screen.getByRole("button", { name: /Ver lista de ejercicios/ }));
+    return within(screen.getByRole("dialog", { name: "Ejercicios de hoy" }));
+  }
+
+  it("filters without renumbering, shows warnings and returns to a draft without saving", () => {
+    const save = vi.fn(async (): Promise<SaveSetActionState> => ({ status: "idle" }));
+    renderRunner({ exercises, saveSetAction: save });
+    fireEvent.change(screen.getByLabelText("Reps"), { target: { value: "7" } });
+    const list = openList();
+    expect(list.getByRole("button", { name: /Remo.*Borrador/ })).toHaveAttribute("aria-current", "step");
+    expect(list.getByRole("button", { name: /Press.*Completo/ })).toBeVisible();
+    fireEvent.click(list.getByRole("button", { name: "Pendientes (2)" }));
+    expect(list.queryByText("Press")).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: /3 Zancada.*Izq. 1.2 · Der. 0.2.*Vigilar dolor/ }));
+    expect(screen.getByRole("heading", { name: "Zancada" })).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(openList().getByRole("button", { name: /Remo.*Borrador/ }));
+    expect(screen.getByLabelText("Reps")).toHaveValue(7);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("can inspect or dismiss the list without canceling rest", () => {
+    sessionStorage.setItem("reserva:rest:session-1", JSON.stringify({
+      exerciseId: "b", setId: "set-1", deadline: Date.now() + 90000,
+    }));
+    renderRunner({ exercises });
+    const list = openList();
+    expect(list.getByText(/Cambiar de ejercicio termina/)).toBeVisible();
+    fireEvent.click(list.getByRole("button", { name: "Cerrar lista" }));
+    expect(screen.getByRole("timer")).toBeVisible();
+    fireEvent.click(openList().getByRole("button", { name: /Remo/ }));
+    expect(screen.queryByRole("timer")).toBeNull();
+  });
+
+  it("returns to skipped work after the last exercise and updates an explicit exercise link", () => {
+    window.history.replaceState(null, "", "?ejercicio=b");
+    try {
+      renderRunner({ exercises: exercises.slice(0, 2), initialExerciseId: "b" });
+      fireEvent.click(screen.getByRole("button", { name: /Pendiente · 1 Remo/ }));
+      expect(screen.getByRole("heading", { name: "Remo" })).toHaveFocus();
+      expect(window.location.search).toBe("?ejercicio=a");
+    } finally {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  });
+
+  it("shows an empty pending list without submitting a completed workout", () => {
+    renderRunner({ exercises: [exercises[1]] });
+    const list = openList();
+    fireEvent.click(list.getByRole("button", { name: "Pendientes (0)" }));
+    expect(list.getByText("Completaste todos los ejercicios.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Terminar entrenamiento" })).toBeInTheDocument();
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { plannedSetProgress, buildFinishSummary, isExerciseComplete, type FinishExerciseInput } from "./session-finish";
+import { nextUnfinishedIndex, plannedSetProgress, buildFinishSummary, isExerciseComplete, type FinishExerciseInput } from "./session-finish";
 import type { SetLog } from "./workout-repository";
 
 function buildSet(overrides: Partial<SetLog> = {}): SetLog {
@@ -50,6 +50,22 @@ describe("plannedSetProgress", () => {
     expect(plannedSetProgress(exercises)).toEqual({ done: 6, total: 7 });
     exercises[0].loggedSets = [];
     expect(plannedSetProgress(exercises)).toEqual({ done: 5, total: 7 });
+  });
+});
+
+describe("nextUnfinishedIndex", () => {
+  const done = buildExercise({ targetSets: 1, loggedSets: [buildSet()] });
+  const oneSide = buildExercise({ isUnilateral: true, targetSets: 1, loggedSets: [buildSet({ side: "left" })] });
+
+  it("skips completed exercises and loops back to a missing side", () => {
+    const plan = [oneSide, done, done, buildExercise(), done];
+    expect(nextUnfinishedIndex(plan, 1)).toBe(3);
+    expect(nextUnfinishedIndex(plan, 4)).toBe(0);
+  });
+
+  it("never points to the current exercise or invents work after completion", () => {
+    expect(nextUnfinishedIndex([oneSide, done], 0)).toBeNull();
+    expect(nextUnfinishedIndex([done, done], 1)).toBeNull();
   });
 });
 

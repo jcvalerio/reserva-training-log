@@ -115,5 +115,5 @@ export function useSetDrafts(
     });
   }
 
-  return { draft, edit, clear };
+  return { draft, edit, clear, draftIds: Object.keys(snapshot?.drafts ?? {}) };
 }
