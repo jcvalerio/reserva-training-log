@@ -516,6 +516,7 @@ export type UpdateSetInput = {
 );
 
 export type SaveSetInput = {
+  requestId?: string;
   workoutSessionId: string;
   exercisePrescriptionId: string;
 } & UpdateSetInput;
@@ -526,8 +527,8 @@ export async function saveSetForSession(input: SaveSetInput): Promise<{ setNumbe
   const existingSets = await db.select().from(setLog).where(eq(setLog.exerciseLogId, exerciseLogId));
   const setNumber = existingSets.length + 1;
 
-  const setId = randomUUID();
-  await db.insert(setLog).values({
+  const setId = input.requestId ?? randomUUID();
+  const [inserted] = await db.insert(setLog).values({
     id: setId,
     exerciseLogId,
     setNumber,
@@ -539,7 +540,14 @@ export async function saveSetForSession(input: SaveSetInput): Promise<{ setNumbe
     painScore: input.painScore,
     painLocation: input.painScore !== null && input.painScore > 0 ? input.painLocation : null,
     notes: input.notes,
-  });
+  }).onConflictDoNothing({ target: setLog.id }).returning({ setNumber: setLog.setNumber });
+
+  if (!inserted) {
+    const [confirmed] = await db.select({ setNumber: setLog.setNumber }).from(setLog)
+      .where(and(eq(setLog.id, setId), eq(setLog.exerciseLogId, exerciseLogId)));
+    if (!confirmed) throw new Error("Set request does not belong to this exercise");
+    return { setNumber: confirmed.setNumber, setId };
+  }
 
   return { setNumber, setId };
 }

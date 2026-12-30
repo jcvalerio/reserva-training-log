@@ -107,6 +107,7 @@ export default async function SessionRunPage({
 
   return (
     <SessionRunner
+      key={session.id}
       session={session}
       template={template}
       exercises={exercises}

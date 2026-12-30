@@ -34,6 +34,7 @@ import {
 import type { ExerciseWithLoggedSets, SetLog, WorkoutSession } from "@/workouts/workout-repository";
 
 import { AppShell } from "../../app-shell";
+import { useSetDrafts, type EditDraft, type SetDraft } from "./use-set-drafts";
 import { SubmitButton } from "../../submit-button";
 import { YoutubeTechniqueLink } from "../../youtube-technique-link";
 import type {
@@ -152,11 +153,20 @@ export function SessionRunner({
     const firstIncomplete = exercises.findIndex((exercise) => !isExerciseComplete(exercise));
     return firstIncomplete === -1 ? Math.max(exercises.length - 1, 0) : firstIncomplete;
   });
-  // Count time spent waiting for confirmation, even if the phone locks mid-save.
-  const [attempt, formAction] = useActionState(
+  const { draft, edit, clear } = useSetDrafts(session, exercises, exerciseIndex, initialExerciseId, setExerciseIndex);
+  const submission = useRef<string | null>(null);
+  const [attempt, formAction, saving] = useActionState(
     async (previous: { result: SaveSetActionState; startedAt: number }, data: FormData) => {
       const startedAt = Date.now();
-      return { startedAt, result: await saveSetAction(previous.result, data) };
+      const requestId = submission.current ?? undefined;
+      if (requestId) data.set("requestId", requestId);
+      try {
+        const result = await saveSetAction(previous.result, data);
+        if (result.status === "saved") clear(result.exercisePrescriptionId, requestId);
+        return { startedAt, result };
+      } finally {
+        submission.current = null;
+      }
     },
     { result: initialSaveSetState as SaveSetActionState, startedAt: 0 },
   );
@@ -180,7 +190,8 @@ export function SessionRunner({
   // Both resets adjust state during render (React's documented pattern),
   // matching the exercise reset approach useRestTimer already uses
   // below, instead of a setState-in-effect.
-  const [showBonusForm, setShowBonusForm] = useState(false);
+  const [bonusRequested, setBonusRequested] = useState(false);
+  const showBonusForm = bonusRequested || Boolean(draft && isExerciseComplete(exercises[exerciseIndex]));
   // The swap panel follows the same reset rule: moving to another exercise
   // should never leave a half-filled "cambiar ejercicio" form open against the
   // wrong exercise.
@@ -188,8 +199,8 @@ export function SessionRunner({
   const [lastBonusExerciseIndex, setLastBonusExerciseIndex] = useState(exerciseIndex);
   if (exerciseIndex !== lastBonusExerciseIndex) {
     setLastBonusExerciseIndex(exerciseIndex);
-    if (showBonusForm) {
-      setShowBonusForm(false);
+    if (bonusRequested) {
+      setBonusRequested(false);
     }
     if (showSubstitutePanel) {
       setShowSubstitutePanel(false);
@@ -217,13 +228,14 @@ export function SessionRunner({
     }
   }
 
-  const currentSaveKey =
-    saveState.status === "saved" ? `${saveState.exercisePrescriptionId}:${saveState.setNumber}` : null;
+  const currentSaveKey = saveState.status === "saved"
+    ? saveState.setId ?? `${saveState.exercisePrescriptionId}:${saveState.setNumber}`
+    : null;
   const [lastHandledSaveKey, setLastHandledSaveKey] = useState<string | null>(null);
   if (currentSaveKey !== null && currentSaveKey !== lastHandledSaveKey) {
     setLastHandledSaveKey(currentSaveKey);
-    if (showBonusForm) {
-      setShowBonusForm(false);
+    if (bonusRequested) {
+      setBonusRequested(false);
     }
   }
 
@@ -321,7 +333,7 @@ export function SessionRunner({
   // above), not toward it.
   const bonusDefaultSide =
     leftCount === rightCount ? (smallerSideHint === "left" ? "right" : "left") : leftCount < rightCount ? "left" : "right";
-  const defaultSide = showBonusForm
+  const suggestedSide = showBonusForm
     ? bonusDefaultSide
     : leftSideComplete
       ? "right"
@@ -332,6 +344,7 @@ export function SessionRunner({
             ? "left"
             : "right"
           : (smallerSideHint ?? "left");
+  const defaultSide = draft?.side ?? suggestedSide;
   const justSavedThisExercise = saveState.status === "saved" && saveState.exercisePrescriptionId === currentExercise.id;
 
   const exerciseTargetReached = isExerciseComplete(currentExercise);
@@ -814,7 +827,20 @@ export function SessionRunner({
         ) : null}
 
         {isLoggingAllowed ? (
-          <form key={`${currentExercise.id}:${nextSetNumber}`} action={formAction} className="mt-4 grid gap-3">
+          <form
+            key={`${currentExercise.id}:${nextSetNumber}:${lastSet?.id ?? ""}`}
+            action={formAction}
+            onSubmit={event => {
+              if (submission.current || saving || restRemaining) {
+                event.preventDefault();
+                return;
+              }
+              const requestId = draft?.requestId ?? crypto.randomUUID();
+              submission.current = requestId;
+              edit({ requestId });
+            }}
+            className="mt-4 grid gap-3"
+          >
             <input type="hidden" name="workoutSessionId" value={session.id} />
             <input type="hidden" name="exercisePrescriptionId" value={currentExercise.id} />
             <input type="hidden" name="prescriptionType" value={currentExercise.prescriptionType} />
@@ -826,7 +852,8 @@ export function SessionRunner({
                     type="radio"
                     name="side"
                     value="left"
-                    defaultChecked={defaultSide === "left"}
+                    checked={defaultSide === "left"}
+                    onChange={() => edit({ side: "left" })}
                     disabled={leftSideComplete && !showBonusForm}
                     className="sr-only"
                   />
@@ -837,7 +864,8 @@ export function SessionRunner({
                     type="radio"
                     name="side"
                     value="right"
-                    defaultChecked={defaultSide === "right"}
+                    checked={defaultSide === "right"}
+                    onChange={() => edit({ side: "right" })}
                     disabled={rightSideComplete && !showBonusForm}
                     className="sr-only"
                   />
@@ -861,15 +889,11 @@ export function SessionRunner({
             {!isUnilateral ? <input type="hidden" name="side" value="bilateral" /> : null}
 
             {isDuration ? (
-              <DurationSetInput defaultSeconds={defaultDurationSeconds} />
+              <DurationSetInput defaultSeconds={defaultDurationSeconds} draft={draft} edit={edit} />
             ) : (
               <StrengthSetFields
-                /* Deliberately NOT keyed on the weight. That remounted the
-                   whole component to refresh one field, taking the athlete's
-                   typed reps and chosen RIR with it; StrengthSetFields adopts
-                   a new prefill during render instead. The enclosing <form>
-                   is still keyed on the set number, which is what clears
-                   everything between sets. */
+                draft={draft}
+                edit={edit}
                 defaultWeightKg={defaultWeightKg}
                 defaultReps={defaultReps}
                 targetRir={currentExercise.targetRir}
@@ -882,10 +906,24 @@ export function SessionRunner({
                 training. The question is now asked once, after the exercise,
                 where an answer costs one tap and means something. */}
 
-            <label className="grid gap-1 text-sm font-medium text-zinc-300">
-              <span>Notas (opcional)</span>
-              <textarea name="notes" rows={2} className="input resize-none" />
-            </label>
+            <div className="grid gap-1 text-sm font-medium text-zinc-300">
+              <div className="flex justify-between">
+                <label htmlFor="set-notes">Notas (opcional)</label>
+                {draft && !saving && (
+                  <button type="button" className="text-emerald-300" onClick={() => clear(currentExercise.id, draft.requestId)}>
+                    Descartar borrador
+                  </button>
+                )}
+              </div>
+              <textarea
+                id="set-notes"
+                name="notes"
+                rows={2}
+                className="input resize-none"
+                value={draft?.notes ?? ""}
+                onChange={event => edit({ notes: event.target.value })}
+              />
+            </div>
 
             {saveState.status === "error" ? (
               <p role="alert" className="text-sm leading-6 text-amber-200">
@@ -965,7 +1003,7 @@ export function SessionRunner({
             ) : null}
             <button
               type="button"
-              onClick={() => setShowBonusForm(true)}
+              onClick={() => setBonusRequested(true)}
               className="min-h-11 rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-zinc-300 ring-1 ring-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
             >
               + Agregar un set extra
@@ -2373,14 +2411,21 @@ function LoggedSetsList({
   );
 }
 
-function DurationSetInput({ defaultSeconds }: { defaultSeconds: number | "" }) {
-  const initial = secondsToDurationInput(typeof defaultSeconds === "number" ? defaultSeconds : null);
-  const [unit, setUnit] = useState<DurationUnit>(initial.unit);
-  const [value, setValue] = useState<number | "">(initial.value);
+type DraftProps = { draft?: SetDraft; edit?: EditDraft };
+
+function DurationSetInput({ defaultSeconds, draft, edit }: { defaultSeconds: number | "" } & DraftProps) {
+  const [local, setLocal] = useState<NonNullable<SetDraft["duration"]>>(
+    () => secondsToDurationInput(typeof defaultSeconds === "number" ? defaultSeconds : null),
+  );
+  const { value, unit } = draft?.duration ?? local;
+
+  function changeDuration(duration: NonNullable<SetDraft["duration"]>) {
+    if (edit) edit({ duration });
+    else setLocal(duration);
+  }
 
   function handleUnitChange(nextUnit: DurationUnit) {
-    setValue((current) => (current === "" ? current : convertDurationValue(current, unit, nextUnit)));
-    setUnit(nextUnit);
+    changeDuration({ unit: nextUnit, value: value === "" ? "" : convertDurationValue(value, unit, nextUnit) });
   }
 
   return (
@@ -2394,7 +2439,7 @@ function DurationSetInput({ defaultSeconds }: { defaultSeconds: number | "" }) {
           min={unit === "minutes" ? 0.5 : 1}
           max={unit === "minutes" ? 60 : 3600}
           value={value}
-          onChange={(event) => setValue(event.target.value === "" ? "" : Number(event.target.value))}
+          onChange={(event) => changeDuration({ unit, value: event.target.value === "" ? "" : Number(event.target.value) })}
           required
           className="input"
         />
@@ -2416,6 +2461,8 @@ function DurationSetInput({ defaultSeconds }: { defaultSeconds: number | "" }) {
 }
 
 function StrengthSetFields({
+  draft,
+  edit,
   defaultWeightKg,
   defaultReps,
   targetRir,
@@ -2429,24 +2476,12 @@ function StrengthSetFields({
   // default for a set that hasn't happened yet. `?? targetRir` (not `||`)
   // so a genuine RIR of 0 stays selected.
   selectedRir?: number | null;
-}) {
-  const checkedRir = selectedRir ?? targetRir;
-  const [weight, setWeight] = useState<number | "">(defaultWeightKg);
-  const [reps, setReps] = useState<number | "">(defaultReps);
-
-  // Adopt a new prefill WITHOUT remounting. Recording a plate build
-  // revalidates the page with a truer weight, and this component seeds
-  // `useState` once, so the box used to keep the old number — which was fixed
-  // by keying the whole component on the weight. That reset three fields to
-  // move one: `reps` is state here and the RIR radios are `defaultChecked`, so
-  // an athlete who had typed their reps and picked a RIR before opening the
-  // plate panel silently lost both. Adjusting state during render is React's
-  // own answer for a prop-derived value, and it touches only the weight.
-  const [prefilledWeight, setPrefilledWeight] = useState<number | "">(defaultWeightKg);
-  if (defaultWeightKg !== prefilledWeight) {
-    setPrefilledWeight(defaultWeightKg);
-    setWeight(defaultWeightKg);
-  }
+} & DraftProps) {
+  const checkedRir = draft?.rir ?? selectedRir ?? targetRir;
+  const [localWeight, setWeight] = useState<number | "">(defaultWeightKg);
+  const [localReps, setReps] = useState<number | "">(defaultReps);
+  const weight = edit ? draft?.weight ?? defaultWeightKg : localWeight;
+  const reps = edit ? draft?.reps ?? defaultReps : localReps;
 
   return (
     <>
@@ -2463,7 +2498,7 @@ function StrengthSetFields({
           min={0.5}
           max={999}
           value={weight}
-          onChange={setWeight}
+          onChange={edit ? weight => edit({ weight }) : setWeight}
         />
         <NumericStepperField
           label="Reps"
@@ -2473,7 +2508,7 @@ function StrengthSetFields({
           min={1}
           max={50}
           value={reps}
-          onChange={setReps}
+          onChange={edit ? reps => edit({ reps }) : setReps}
         />
       </div>
 
@@ -2489,7 +2524,9 @@ function StrengthSetFields({
                 type="radio"
                 name="rir"
                 value={value}
-                defaultChecked={value === checkedRir}
+                {...(edit
+                  ? { checked: value === checkedRir, onChange: () => edit({ rir: value }) }
+                  : { defaultChecked: value === checkedRir })}
                 className="sr-only"
               />
               {toDisplayRir(value)}
