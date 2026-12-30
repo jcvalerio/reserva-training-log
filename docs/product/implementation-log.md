@@ -1,20 +1,14 @@
 # Implementation Log
 
-Living checkpoint for small iterations. Update this after every task iteration so the project can be paused and resumed with context.
+Record decisions and lessons that change how future work should be approached. Include the constraint, the choice and its consequence. Keep routine validation and release history in the PR.
 
-## 2026-12-29 (latest) — Keep time and planned work visible
+## 2026-12-29 — Completing a plan and measuring volume answer different questions
 
-PR #22 merged. Scrolling away from the form hid the rest clock, and exercise position alone could overstate completion when moving out of order. The sticky header mirrors the existing timer and counts planned logs using the finish screen’s completion rules. A left and a right set each fill one slot. Bonus sets count only up to the target for that side. This does not change effective volume or the recap.
+Athletes can train out of order, so exercise position is a poor proxy for remaining work. A bonus set on the left contributes to training volume but cannot complete a missing set on the right. The runner and finish screen must agree about unfinished work even when the volume report counts extra effort.
 
-The isolated header measured 60 px high in Chrome with production CSS at 320, 375, 390 and 430 px widths across idle, resting and elapsed states. On iPhone, check that a long exercise title truncates cleanly, the clock follows adjustments while scrolling and the next exercise heading clears the sticky header.
+## 2026-12-29 — Rest starts when the athlete submits a successful set
 
-## 2026-12-29 — Recover an adjusted rest after reload
-
-The owner tested PR #21 on a phone and merged it. This follow-up adds 15-second adjustments and restores an unexpired rest after a same-tab reload. Set numbers can be reused after deletion, so the save action returns the existing database ID. Only the deadline and exercise and set IDs go into session storage. No schema change. See [session logging UX](session-logging-ux.md) for the recovery checks. Device validation of this follow-up remains open.
-
-## 2026-12-29 — Resume rest after an interruption
-
-[Session logging UX](session-logging-ux.md) traces the reported pause to callback counting and proposes a deadline-based timer followed by a last-saved and next-set view. The runner now uses a submission-time deadline after a confirmed save and reconciles on visibility, focus and page return. A compact line replaces the transient save confirmation with the last logged result and suggested next set. Tests cover elapsed time during a slow save and suspension, plus unilateral context. Real iPhone checks, reload recovery and locked-screen alerts remain open.
+A phone can suspend callbacks and a slow save can consume part of the rest. Counting ticks or starting at confirmation makes athletes wait twice. Measure from submission, but only accept the rest after the save succeeds. Set numbers can be reused after deletion, so recovery needs a stable set identity.
 
 ## 2026-09-09 — Review fixes: the box disagreed with the instruction, CI could hand the OAuth hostname to a fork, a cache keyed on user input had no bound, and one story was told five times
 

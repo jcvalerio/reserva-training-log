@@ -2,7 +2,7 @@
 
 ## Return to the next set — UX review, 2026-12-29
 
-**Deadline and compact receipt tested on a phone and merged in PR #21.** The owner reported that locking the iPhone or opening another app pauses rest. The sketch below illustrates the intent. The runner keeps the existing target inputs, uses an arrow for the suggested next set and announces completion to screen readers as the save button returns. The follow-up recovery and adjustment checks below are still open on device.
+Athletes often leave the app between sets. On return they need to recognize the last confirmed result, the next set or side, and whether rest has elapsed.
 
 ### What the athlete should see
 
@@ -39,7 +39,7 @@ On iPhone, add 15 seconds, reload the same tab, subtract 15 seconds and check th
 - Automate a wall-clock jump without running queued ticks. A 90 s rest shows 20 s at +70 and expires at +90 or later. Repeat resume events, skip then refocus, switch away and back, fail a save and delay confirmation beyond expiry. Verify no duplicate saves or completion signals.
 - On the Vercel preview at 390 × 844, repeat with lock and app switching, returning both early and late. Check the final set, a side change and a pain warning. Confirm no scroll is needed to identify the next action and no control jumps under the thumb.
 - With the three regular testers, ask “What did you save and what comes next?” after an interruption. Compare against the current runner. Record time to answer correctly, unnecessary skips, and duplicate or wrong-side logs. Aim for a correct answer within two seconds and zero erroneous saves. Do not optimize for shorter rests.
-- Record device, iOS version, preview revision, observed results and the decision in the implementation log. Promote only verified behavior to project status.
+- Keep device observations in the PR. Capture a lesson in the implementation log only if it changes a future decision.
 
 ## Historical implementation notes (Slice 2)
 

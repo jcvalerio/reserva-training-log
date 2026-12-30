@@ -59,4 +59,5 @@ Report the **PR URL and the Vercel preview URL** together. From a phone those tw
 - **Never merge your own PR without being asked.** Opening it is the deliverable; merging is the user's call, and merging deploys to production.
 - Merging to `main` auto-deploys. Treat a merge as a deploy: do not merge while a session may be in progress (`status = 'active'`), and say so if you cannot check.
 - One PR per vertical slice. If you find a second unrelated problem, note it in the PR body or file an issue — do not widen the branch.
-- Update `docs/product/implementation-log.md` in the same PR when the work is worth recording, which is most of the time.
+- Review new comments against `AGENTS.md`. Extract and name the decision when a comment explains what a block does.
+- Add an implementation-log entry only for a durable lesson or decision. Keep routine test results and release details in the PR.

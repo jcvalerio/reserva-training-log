@@ -34,3 +34,19 @@ Web MVP for an iPhone-first gym training log: build a plan by hand, log every se
 9. Every PR gets a Vercel preview URL. Report it alongside the PR link — it is
    the only way the work can be checked on a real iPhone, and this project has
    shipped a bug that every local check passed and a device caught in minutes.
+10. Express domain rules in intention-revealing functions. Before adding a
+    comment to explain a block, extract the operation or predicate and name
+    it for the decision it makes. Keep simple expressions inline when clear.
+    Use tests to demonstrate edge cases. Reserve comments for non-obvious
+    constraints or tradeoffs that names and tests cannot convey.
+11. Record durable decisions and lessons in `docs/product/implementation-log.md`
+    only when they will inform a future change. Explain the problem, why the
+    choice matters, and what could change it. Keep routine validation, merge
+    details and device lists in the PR.
+
+## Review
+
+- For each new explanatory comment, check whether a named function or clearer
+  variable would make it redundant. Refactor before merging when it would.
+- Skip documentation updates when the change teaches no new lesson and
+  leaves existing guidance accurate.
