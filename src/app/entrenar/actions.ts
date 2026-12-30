@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 
 import { requireCurrentUser } from "@/lib/auth-server";
 import {
@@ -110,7 +111,11 @@ export async function saveSetAction(
     return { status: "error", message: "Revisa los datos del set: hay valores fuera de rango." };
   }
 
+  const requestId = z.uuidv4().nullish().safeParse(formData.get("requestId"));
+  if (!requestId.success) return { status: "error", message: "Recarga la sesión e intenta de nuevo." };
+
   const { setNumber, setId } = await saveSetForSession({
+    requestId: requestId.data ?? undefined,
     workoutSessionId,
     exercisePrescriptionId,
     ...input,
@@ -530,7 +535,7 @@ export async function completeSessionAction(formData: FormData) {
 
   revalidatePath("/entrenar");
   revalidatePath("/progreso");
-  redirect("/entrenar?completed=1");
+  redirect(`/entrenar?completed=1&session=${encodeURIComponent(workoutSessionId)}`);
 }
 
 export type ReopenSessionActionState = { status: "idle" } | { status: "error"; message: string };

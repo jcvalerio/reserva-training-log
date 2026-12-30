@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlanSessionTemplate } from "@/plans/plan-repository";
 import { toDisplayRir } from "@/training/rir";
@@ -18,6 +18,7 @@ import type {
   SetLoadingModelActionState,
   SetPlateBuildActionState,
 } from "../actions";
+import { ClearCompletedSession } from "./use-set-drafts";
 import { SessionRunner } from "./session-runner";
 
 const noopSaveSetAction = vi.fn(async (): Promise<SaveSetActionState> => ({ status: "idle" }));
@@ -274,6 +275,103 @@ function openPanel(label: string | RegExp) {
 function renderRunner(props: Parameters<typeof runnerElement>[0]) {
   return render(runnerElement(props));
 }
+
+beforeEach(() => sessionStorage.clear());
+
+describe("set draft recovery", () => {
+  it("restores a non-default exercise, side, weight, reps, zero RIR and notes without submitting", () => {
+    const exercises = [buildExercise(), buildExercise({ id: "b", exerciseNameEs: "Remo", isUnilateral: true })];
+    const save = vi.fn(async (): Promise<SaveSetActionState> => ({ status: "idle" }));
+    const first = renderRunner({ exercises, saveSetAction: save });
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente ejercicio" }));
+    fireEvent.click(screen.getByLabelText("Derecha"));
+    fireEvent.change(screen.getByLabelText("Peso (kg)"), { target: { value: "85.25" } });
+    fireEvent.change(screen.getByLabelText("Reps"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("radio", { name: "0" }));
+    fireEvent.change(screen.getByLabelText("Notas (opcional)"), { target: { value: "Pausa" } });
+    first.unmount();
+    const second = renderRunner({ exercises, saveSetAction: save });
+    expect(screen.getByRole("heading", { name: "Remo" })).toBeVisible();
+    expect(screen.getByLabelText("Derecha")).toBeChecked();
+    expect(screen.getByLabelText("Peso (kg)")).toHaveValue(85.25);
+    expect(screen.getByLabelText("Reps")).toHaveValue(10);
+    expect(screen.getByRole("radio", { name: "0" })).toBeChecked();
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("Pausa");
+    expect(save).not.toHaveBeenCalled();
+    second.unmount();
+    renderRunner({ exercises, initialExerciseId: exercises[0].id });
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente ejercicio" }));
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("Pausa");
+  });
+
+  it("discards only the current exercise draft and clears session data on completion", () => {
+    const exercises = [buildExercise(), buildExercise({ id: "b" })];
+    const first = renderRunner({ exercises });
+    fireEvent.change(screen.getByLabelText("Notas (opcional)"), { target: { value: "A" } });
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente ejercicio" }));
+    fireEvent.change(screen.getByLabelText("Notas (opcional)"), { target: { value: "B" } });
+    fireEvent.click(screen.getByRole("button", { name: "Descartar borrador" }));
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("A");
+    first.unmount();
+    sessionStorage.setItem("reserva:rest:session-1", "remaining");
+    render(<ClearCompletedSession sessionId="session-1" />);
+    expect(sessionStorage.getItem("reserva:drafts:session-1")).toBeNull();
+    expect(sessionStorage.getItem("reserva:rest:session-1")).toBeNull();
+  });
+
+  it("drops stale drafts when a saved set arrives before a reload", () => {
+    const first = renderRunner({ exercises: [buildExercise()] });
+    fireEvent.change(screen.getByLabelText("Notas (opcional)"), { target: { value: "Anterior" } });
+    first.unmount();
+    renderRunner({ exercises: [buildExercise({ loggedSets: [buildSet()] })] });
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("");
+    expect(sessionStorage.getItem("reserva:drafts:session-1")).not.toContain("Anterior");
+  });
+
+  it("preserves duration and unit alongside a running rest", () => {
+    const exercise = buildExercise({ prescriptionType: "duration", durationSeconds: 30, loggedSets: [buildSet()] });
+    sessionStorage.setItem("reserva:rest:session-1", JSON.stringify({
+      exerciseId: exercise.id, setId: "set-1", deadline: Date.now() + 60000,
+    }));
+    const first = renderRunner({ exercises: [exercise] });
+    fireEvent.change(screen.getByLabelText("Unidad"), { target: { value: "minutes" } });
+    fireEvent.change(screen.getByLabelText("Duración real"), { target: { value: "1.5" } });
+    first.unmount();
+    renderRunner({ exercises: [exercise] });
+    expect(screen.getByLabelText("Unidad")).toHaveValue("minutes");
+    expect(screen.getByLabelText("Duración real")).toHaveValue(1.5);
+    expect(screen.getByRole("timer")).toBeVisible();
+  });
+
+  it("keeps a failed submission, reuses its request ID and clears only after confirmation", async () => {
+    const exercises = [buildExercise()];
+    const ids: FormDataEntryValue[] = [];
+    const save = vi.fn(async (_: SaveSetActionState, data: FormData): Promise<SaveSetActionState> => {
+      ids.push(data.get("requestId")!);
+      return ids.length === 1 ? { status: "error", message: "Intenta de nuevo" }
+        : { status: "saved", exercisePrescriptionId: exercises[0].id, setNumber: 1 };
+    });
+    const first = renderRunner({ exercises, saveSetAction: save });
+    fireEvent.change(screen.getByLabelText("Notas (opcional)"), { target: { value: "Pausa" } });
+    const form = screen.getByRole("button", { name: "Guardar set 1" }).closest("form")!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(await screen.findByText("Intenta de nuevo")).toBeVisible();
+    expect(save).toHaveBeenCalledTimes(1);
+    first.unmount();
+    renderRunner({ exercises, saveSetAction: save });
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("Pausa");
+    fireEvent.submit(screen.getByRole("button", { name: "Guardar set 1" }).closest("form")!);
+    await screen.findByRole("timer");
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(screen.getByLabelText("Notas (opcional)")).toHaveValue("");
+    expect(sessionStorage.getItem("reserva:drafts:session-1")).not.toContain("Pausa");
+  });
+});
 
 describe("SessionRunner", () => {
   it("opens on the first exercise with incomplete sets, not the first exercise overall", () => {

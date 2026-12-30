@@ -2,6 +2,10 @@
 
 Record decisions and lessons that change how future work should be approached. Include the constraint, the choice and its consequence. Keep routine validation and release history in the PR.
 
+## 2026-12-30 — A lost response leaves the outcome of a save uncertain
+
+Reloading can race with a successful write. Retrying the same draft must identify the original attempt so the athlete cannot log it twice. A different set history invalidates the draft, even if the next set number looks unchanged. Keep only deliberate edits so unedited fields can still follow updated plate calculations and targets.
+
 ## 2026-12-29 — Completing a plan and measuring volume answer different questions
 
 Athletes can train out of order, so exercise position is a poor proxy for remaining work. A bonus set on the left contributes to training volume but cannot complete a missing set on the right. The runner and finish screen must agree about unfinished work even when the volume report counts extra effort.
