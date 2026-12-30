@@ -2,7 +2,13 @@
 
 Living checkpoint for small iterations. Update this after every task iteration so the project can be paused and resumed with context.
 
-## 2026-12-29 (latest) — Recover an adjusted rest after reload
+## 2026-12-29 (latest) — Keep time and planned work visible
+
+PR #22 merged. Scrolling away from the form hid the rest clock, and exercise position alone could overstate completion when moving out of order. The sticky header mirrors the existing timer and counts planned logs using the finish screen’s completion rules. A left and a right set each fill one slot. Bonus sets count only up to the target for that side. This does not change effective volume or the recap.
+
+The isolated header measured 60 px high in Chrome with production CSS at 320, 375, 390 and 430 px widths across idle, resting and elapsed states. On iPhone, check that a long exercise title truncates cleanly, the clock follows adjustments while scrolling and the next exercise heading clears the sticky header.
+
+## 2026-12-29 — Recover an adjusted rest after reload
 
 The owner tested PR #21 on a phone and merged it. This follow-up adds 15-second adjustments and restores an unexpired rest after a same-tab reload. Set numbers can be reused after deletion, so the save action returns the existing database ID. Only the deadline and exercise and set IDs go into session storage. No schema change. See [session logging UX](session-logging-ux.md) for the recovery checks. Device validation of this follow-up remains open.
 

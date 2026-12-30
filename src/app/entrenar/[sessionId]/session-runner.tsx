@@ -23,7 +23,7 @@ import {
   suggestNextWeightKg,
 } from "@/workouts/progression-view";
 import { reassignOptionsFor, type ReassignOption } from "@/workouts/exercise-reassignment";
-import { isExerciseComplete } from "@/workouts/session-finish";
+import { isExerciseComplete, plannedSetProgress } from "@/workouts/session-finish";
 import type { PersonalRecord, PersonalRecordKind, SessionRecap } from "@/workouts/session-recap";
 import {
   isSymptomReason,
@@ -720,6 +720,7 @@ export function SessionRunner({
         exercises={exercises}
         exerciseIndex={exerciseIndex}
         exerciseName={currentExercise.exerciseNameEs}
+        restRemaining={restRemaining}
       />
 
       {/* scroll-mt clears the sticky bar above, which would otherwise cover
@@ -1277,41 +1278,50 @@ function ExerciseProgressBar({
   exercises,
   exerciseIndex,
   exerciseName,
+  restRemaining,
 }: {
   exercises: ExerciseWithLoggedSets[];
   exerciseIndex: number;
   exerciseName: string;
+  restRemaining: number | null;
 }) {
+  const { done, total } = plannedSetProgress(exercises);
   return (
-    <div className="sticky top-0 z-10 -mx-5 mt-5 flex items-center gap-3 bg-zinc-950/95 px-5 py-2 backdrop-blur">
-      <ul aria-label="Progreso de ejercicios" className="flex shrink-0 items-center gap-1">
-        {exercises.map((exercise, index) => {
-          const state =
-            index === exerciseIndex ? "En curso" : isExerciseComplete(exercise) ? "Completo" : "Pendiente";
-          return (
-            <li
-              key={exercise.id}
-              aria-label={`${exercise.exerciseNameEs}: ${state}`}
-              className={`h-1.5 w-1.5 rounded-full ${
-                index === exerciseIndex
-                  ? "bg-emerald-300 ring-2 ring-emerald-300/30"
-                  : isExerciseComplete(exercise)
-                    ? "bg-emerald-300/50"
-                    : "bg-zinc-700"
-              }`}
-            />
-          );
-        })}
-      </ul>
-      {/* min-w-0 + truncate on the label, shrink-0 on the dots: a long
-          exercise name silently overlapping its neighbour is a bug this
-          project has already shipped once, on /progreso's chip row. */}
-      <p className="min-w-0 truncate text-xs font-semibold text-zinc-400">
-        <span className="text-zinc-500">
-          {exerciseIndex + 1}/{exercises.length}
-        </span>{" "}
-        · {exerciseName}
-      </p>
+    <div className="sticky top-0 z-10 -mx-5 mt-5 grid gap-1 bg-zinc-950/95 px-5 py-2 text-xs font-semibold text-zinc-400 backdrop-blur">
+      <div className="flex min-w-0 items-center gap-2">
+        <p className="min-w-0 flex-1 truncate text-zinc-100">
+          <span className="text-zinc-400">{exerciseIndex + 1}/{exercises.length}</span> · {exerciseName}
+        </p>
+        {restRemaining !== null && (
+          <span role="timer" className="shrink-0 tabular-nums text-emerald-300">
+            {restRemaining > 0 ? `Descanso ${formatRestTime(restRemaining)}` : "Descanso cumplido"}
+          </span>
+        )}
+      </div>
+      <div className="flex min-w-0 items-center gap-3">
+        <ul aria-label="Progreso de ejercicios" className="flex min-w-0 flex-1 items-center gap-1">
+          {exercises.map((exercise, index) => {
+            const state =
+              index === exerciseIndex ? "En curso" : isExerciseComplete(exercise) ? "Completo" : "Pendiente";
+            return (
+              <li
+                key={exercise.id}
+                aria-label={`${exercise.exerciseNameEs}: ${state}`}
+                className={`h-1.5 w-1.5 shrink rounded-full ${
+                  index === exerciseIndex
+                    ? "bg-emerald-300 ring-2 ring-emerald-300/30"
+                    : isExerciseComplete(exercise)
+                      ? "bg-emerald-300/50"
+                      : "bg-zinc-700"
+                }`}
+              />
+            );
+          })}
+        </ul>
+        <span className="shrink-0 tabular-nums">
+          {done}/{total} series del plan
+        </span>
+      </div>
     </div>
   );
 }
