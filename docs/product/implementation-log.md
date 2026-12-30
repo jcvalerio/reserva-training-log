@@ -2,6 +2,10 @@
 
 Record decisions and lessons that change how future work should be approached. Include the constraint, the choice and its consequence. Keep routine validation and release history in the PR.
 
+## 2026-12-30 — Equipment availability changes the order of a workout
+
+A busy machine can leave unfinished work earlier in the plan. Keep the original numbering when filtering and look back for skipped work after the last exercise. Only offer a shortcut past completed exercises once the current target is met. Browsing the list preserves rest and drafts. Selecting another exercise ends the exercise-specific rest, while the draft stays with its exercise.
+
 ## 2026-12-30 — A lost response leaves the outcome of a save uncertain
 
 Reloading can race with a successful write. Retrying the same draft must identify the original attempt so the athlete cannot log it twice. A different set history invalidates the draft, even if the next set number looks unchanged. Keep only deliberate edits so unedited fields can still follow updated plate calculations and targets.
