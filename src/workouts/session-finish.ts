@@ -80,14 +80,6 @@ export function isExerciseComplete(exercise: ExerciseTarget): boolean {
 /**
  * What the finish screen states before you commit to ending the session.
  *
- * Deliberately NOT buildSessionRecap. That one needs two extra history
- * queries (getRecentExerciseInstancesByName, getPriorStrengthInstancesForNames)
- * to say how many exercises improved and whether anything was a record —
- * which are results, and belong to the completed summary that already renders
- * them. Pulling them forward would both duplicate the queries and spend the
- * ending's payoff before the ending. Every number here is a plain count or sum
- * of what is already loaded to run the session.
- *
  * `now` is a parameter rather than read inside, so the elapsed time is
  * testable and the function stays pure.
  */

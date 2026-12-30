@@ -4,7 +4,6 @@ import { requireCurrentUser } from "@/lib/auth-server";
 import { getRecentBodyMeasurementsForProfile } from "@/measurements/measurement-repository";
 import { determineSmallerSide } from "@/measurements/measurement-schema";
 import { getAthleteProfileForUser } from "@/profile/profile-repository";
-import { buildExerciseImprovements } from "@/workouts/improvement";
 import { buildMuscleVolumeSummary } from "@/workouts/muscle-volume";
 import { buildSessionRecap, type SessionRecap } from "@/workouts/session-recap";
 import { buildWeeklyLoadGuardrail } from "@/workouts/weekly-load";
@@ -12,7 +11,6 @@ import {
   getLoggedVolumeInstancesSince,
   getPriorStrengthInstancesForNames,
   getPrimaryMuscleGroupsForPrescriptions,
-  getRecentExerciseInstancesByName,
   getSessionRunDetails,
   getWorkoutSessionForProfile,
 } from "@/workouts/workout-repository";
@@ -64,45 +62,42 @@ export default async function SessionRunPage({
 
   const { template, exercises, substitutesByExerciseId, planSubstituteChoices } =
     await getSessionRunDetails(session);
-  const [latestMeasurement] = await getRecentBodyMeasurementsForProfile(profile.id, 1);
-  const smallerSideHint = latestMeasurement ? determineSmallerSide(latestMeasurement) : null;
-
-  // Between-session load management (issue #7). Resolved here rather than in
-  // the runner because classification belongs on the server — the runner gets
-  // a plain list of prescription ids and stays free of taxonomy.
-  const historyStart = new Date();
-  historyStart.setDate(historyStart.getDate() - GUARDRAIL_HISTORY_DAYS);
-  const [volumeInstances, muscleGroupByPrescriptionId] = await Promise.all([
-    getLoggedVolumeInstancesSince(profile.id, historyStart),
-    getPrimaryMuscleGroupsForPrescriptions(exercises),
-  ]);
-  const guardrail = buildWeeklyLoadGuardrail(
-    buildMuscleVolumeSummary(volumeInstances, { weeksBack: GUARDRAIL_WEEKS_BACK }),
-  );
-  const flaggedGroups = new Set<string>(guardrail.flaggedGroups);
-  const loadFlaggedPrescriptionIds = exercises
-    .filter((exercise) => {
-      const muscleGroup = muscleGroupByPrescriptionId.get(exercise.id);
-      return muscleGroup !== null && muscleGroup !== undefined && flaggedGroups.has(muscleGroup);
-    })
-    .map((exercise) => exercise.id);
-
-  // Only needed once the session is actually done — mid-workout renders never
-  // reach CompletedSessionSummary, so there's nothing to gain fetching this
-  // history query while sets are still being logged.
   let recap: SessionRecap | null = null;
+  let smallerSideHint: "left" | "right" | null = null;
+  let loadFlaggedPrescriptionIds: string[] = [];
   if (session.status === "completed") {
-    const instancesByName = await getRecentExerciseInstancesByName(profile.id);
-    const improvementRows = buildExerciseImprovements(instancesByName);
     const strengthExerciseNames = exercises
       .filter((exercise) => exercise.prescriptionType === "strength")
       .map((exercise) => exercise.exerciseNameEs);
     const priorInstancesByName = await getPriorStrengthInstancesForNames(
       profile.id,
       strengthExerciseNames,
-      session.id,
+      session.completedAt,
     );
-    recap = buildSessionRecap(exercises, session, improvementRows, priorInstancesByName);
+    recap = buildSessionRecap(exercises, session, priorInstancesByName);
+  } else {
+    const [latestMeasurement] = await getRecentBodyMeasurementsForProfile(profile.id, 1);
+    smallerSideHint = latestMeasurement ? determineSmallerSide(latestMeasurement) : null;
+
+    // Between-session load management (issue #7). Resolved here rather than in
+    // the runner because classification belongs on the server — the runner gets
+    // a plain list of prescription ids and stays free of taxonomy.
+    const historyStart = new Date();
+    historyStart.setDate(historyStart.getDate() - GUARDRAIL_HISTORY_DAYS);
+    const [volumeInstances, muscleGroupByPrescriptionId] = await Promise.all([
+      getLoggedVolumeInstancesSince(profile.id, historyStart),
+      getPrimaryMuscleGroupsForPrescriptions(exercises),
+    ]);
+    const guardrail = buildWeeklyLoadGuardrail(
+      buildMuscleVolumeSummary(volumeInstances, { weeksBack: GUARDRAIL_WEEKS_BACK }),
+    );
+    const flaggedGroups = new Set<string>(guardrail.flaggedGroups);
+    loadFlaggedPrescriptionIds = exercises
+      .filter((exercise) => {
+        const muscleGroup = muscleGroupByPrescriptionId.get(exercise.id);
+        return muscleGroup !== null && muscleGroup !== undefined && flaggedGroups.has(muscleGroup);
+      })
+      .map((exercise) => exercise.id);
   }
 
   return (

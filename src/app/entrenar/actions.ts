@@ -520,7 +520,10 @@ export async function completeSessionAction(formData: FormData) {
   }
 
   const session = await getWorkoutSessionForProfile(workoutSessionId, profile.id);
-  if (session) {
+  if (!session || (session.status !== "active" && session.status !== "completed")) redirect("/entrenar");
+
+  const recapPath = `/entrenar/${encodeURIComponent(session.id)}`;
+  if (session.status === "active") {
     let input;
     try {
       input = parseSessionCompletionFormData(formData);
@@ -531,11 +534,11 @@ export async function completeSessionAction(formData: FormData) {
       notes: input.notes ?? null,
       sessionRpe: input.sessionRpe ?? null,
     });
+    revalidatePath(recapPath);
+    revalidatePath("/entrenar");
+    revalidatePath("/progreso");
   }
-
-  revalidatePath("/entrenar");
-  revalidatePath("/progreso");
-  redirect(`/entrenar?completed=1&session=${encodeURIComponent(workoutSessionId)}`);
+  redirect(recapPath);
 }
 
 export type ReopenSessionActionState = { status: "idle" } | { status: "error"; message: string };

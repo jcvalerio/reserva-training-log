@@ -2,6 +2,10 @@
 
 Record decisions and lessons that change how future work should be approached. Include the constraint, the choice and its consequence. Keep routine validation and release history in the PR.
 
+## 2026-12-30 — A recap belongs to the date of the workout
+
+The comparison baseline is the previous performance of that exercise. A personal record must beat all performances before the workout. Including later results rewrites earlier achievements. A missing pain answer cannot establish that pain decreased, even when the display aggregate defaults to zero.
+
 ## 2026-12-30 — Equipment availability changes the order of a workout
 
 A busy machine can leave unfinished work earlier in the plan. Keep the original numbering when filtering and look back for skipped work after the last exercise. Only offer a shortcut past completed exercises once the current target is met. Browsing the list preserves rest and drafts. Selecting another exercise ends the exercise-specific rest, while the draft stays with its exercise.

@@ -7,7 +7,7 @@ import type { FinishSummary, UnfinishedExercise } from "@/workouts/session-finis
 
 import { AppShell } from "../../../app-shell";
 import { SubmitButton } from "../../../submit-button";
-import { RecapTile } from "../session-runner";
+import { RecapTile } from "../session-recap-card";
 
 export function FinishSessionView({
   sessionId,
@@ -87,10 +87,6 @@ export function FinishSessionView({
         </p>
       )}
 
-      {/* Plain counts and sums of what is already loaded. Deliberately not the
-          post-workout recap: how many exercises improved and whether anything
-          was a record need two extra history queries, and they are results —
-          they belong to the summary after finishing, not to a preview of it. */}
       <section className="mt-5 grid grid-cols-3 gap-2 text-center" aria-label="Lo que llevas registrado">
         <RecapTile
           label="Duración"

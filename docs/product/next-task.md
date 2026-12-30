@@ -2,7 +2,11 @@
 
 Short and rolling: what is immediately next. **For where the project is and what constrains a new feature, read `docs/product/project-status.md` first.** For how any past decision was reached, `docs/product/implementation-log.md` is the source of truth.
 
-## Status: the runner screen is the set you are logging, not the manual. Not yet deployed; PR #19.
+## Recommended next slice — selectable machine loads
+
+[Issue #5](https://github.com/jcvalerio/reserva-training-log/issues/5) remains relevant for pin stacks. Check the existing per-gym exercise setup fields for increments and add-ons before proposing another migration. The same exercise may use different machines in two gyms. Keep the existing plate-loaded calculation separate, preserve pain and load guardrails, and never round above the allowed increase. Test a known stack with no acceptable next load, a usable add-on, and an unknown setup. Treat fixed dumbbell inventory as a separate follow-up.
+
+## Earlier runner context — PR #19
 
 **Reported from a real session**: between sets you need to log the set and hit "Siguiente ejercicio", and neither was on screen. ~534px per exercise went to things read once on set one — the cue, the substitution list, "Cambiar ejercicio", two `<summary>` rows, the saved plate build with its date and button, the convention line, and an always-open rules block below the nav.
 
