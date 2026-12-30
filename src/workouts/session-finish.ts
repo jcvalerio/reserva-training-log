@@ -31,27 +31,34 @@ export type FinishSummary = {
   elapsedMinutes: number | null;
 };
 
-/**
- * A unilateral exercise's targetSets means sets per side, not a shared total
- * — completing 3 left-side sets says nothing about the right side.
- *
- * Lives here rather than in the runner because three separate readings now
- * depend on agreeing exactly: the runner's opening exercise, its progress
- * rail, and the finish screen's "te faltan" list. Two of those disagreeing
- * would show a session as finishable while the rail still showed work left.
- */
-export function isExerciseComplete(exercise: {
-  isUnilateral: boolean;
-  targetSets: number;
-  loggedSets: SetLog[];
-}): boolean {
-  if (!exercise.isUnilateral) {
-    return exercise.loggedSets.length >= exercise.targetSets;
-  }
+type ExerciseTarget = Pick<FinishExerciseInput, "isUnilateral" | "targetSets" | "loggedSets">;
 
-  const leftCount = exercise.loggedSets.filter((set) => set.side === "left").length;
-  const rightCount = exercise.loggedSets.filter((set) => set.side === "right").length;
-  return leftCount >= exercise.targetSets && rightCount >= exercise.targetSets;
+// Count planned logs, including each side separately. Bonus sets cannot
+// fill a missing slot on the other side or on another exercise.
+function exerciseProgress({ isUnilateral, targetSets, loggedSets }: ExerciseTarget) {
+  if (!isUnilateral) {
+    return { done: Math.min(loggedSets.length, targetSets), total: targetSets };
+  }
+  const left = loggedSets.filter(set => set.side === "left").length;
+  const right = loggedSets.filter(set => set.side === "right").length;
+  return { done: Math.min(left, targetSets) + Math.min(right, targetSets), total: targetSets * 2 };
+}
+
+export function plannedSetProgress(exercises: ExerciseTarget[]) {
+  let done = 0;
+  let total = 0;
+  for (const exercise of exercises) {
+    const progress = exerciseProgress(exercise);
+    done += progress.done;
+    total += progress.total;
+  }
+  return { done, total };
+}
+
+// The runner, progress rail and finish screen must agree on completion.
+export function isExerciseComplete(exercise: ExerciseTarget): boolean {
+  const { done, total } = exerciseProgress(exercise);
+  return done === total;
 }
 
 /**

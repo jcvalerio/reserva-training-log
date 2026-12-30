@@ -1226,8 +1226,11 @@ describe("SessionRunner", () => {
     first.unmount();
     const resumed = renderRunner({ exercises: [exercise] });
     expect(screen.getByText("Descanso 1:45 · Saltar")).toBeVisible();
+    expect(screen.getByRole("timer")).toHaveTextContent("Descanso 1:45");
     fireEvent.click(screen.getByRole("button", { name: "Restar 15 segundos" }));
+    expect(screen.getByRole("timer")).toHaveTextContent("Descanso 1:30");
     fireEvent.click(screen.getByText("Descanso 1:30 · Saltar"));
+    expect(screen.queryByRole("timer")).toBeNull();
     resumed.unmount();
     renderRunner({ exercises: [exercise] });
     expect(screen.getByRole("button", { name: "Guardar set 2" })).toBeVisible();
@@ -1270,6 +1273,17 @@ describe("SessionRunner", () => {
     renderRunner({ exercises: [exercise] });
     expect(sessionStorage.getItem("reserva:rest:session-1")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Descanso,/ })).toBeNull();
+  });
+
+  it("shows planned logs completed across exercises independently of the selected exercise", () => {
+    renderRunner({
+      exercises: [
+        buildExercise({ targetSets: 2, loggedSets: [] }),
+        buildExercise({ id: "b", targetSets: 1, isUnilateral: true, loggedSets: [buildSet({ side: "right" })] }),
+      ],
+      initialExerciseId: "b",
+    });
+    expect(screen.getByText("1/4 series del plan")).toBeVisible();
   });
 
   it("shows the saved side and next side on resume", () => {

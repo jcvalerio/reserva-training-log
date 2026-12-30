@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildFinishSummary, isExerciseComplete, type FinishExerciseInput } from "./session-finish";
+import { plannedSetProgress, buildFinishSummary, isExerciseComplete, type FinishExerciseInput } from "./session-finish";
 import type { SetLog } from "./workout-repository";
 
 function buildSet(overrides: Partial<SetLog> = {}): SetLog {
@@ -35,6 +35,23 @@ function buildExercise(overrides: Partial<FinishExerciseInput> = {}): FinishExer
 }
 
 const now = new Date("2026-08-18T13:00:00Z");
+
+describe("plannedSetProgress", () => {
+  it("caps bonus sets per exercise and per side, including timed work", () => {
+    const left = buildSet({ side: "left" });
+    const right = buildSet({ side: "right" });
+    const exercises = [
+      buildExercise({ targetSets: 1, loggedSets: [buildSet(), buildSet()] }),
+      buildExercise({ targetSets: 2, isUnilateral: true, loggedSets: [left, left, left, right] }),
+      buildExercise({ targetSets: 2, prescriptionType: "duration", loggedSets: [buildSet({ actualDurationSeconds: 30 })] }),
+    ];
+    expect(plannedSetProgress(exercises)).toEqual({ done: 5, total: 7 });
+    exercises[1].loggedSets.push(right);
+    expect(plannedSetProgress(exercises)).toEqual({ done: 6, total: 7 });
+    exercises[0].loggedSets = [];
+    expect(plannedSetProgress(exercises)).toEqual({ done: 5, total: 7 });
+  });
+});
 
 describe("isExerciseComplete", () => {
   it("counts a bilateral exercise against the plain set total", () => {
