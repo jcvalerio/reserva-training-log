@@ -164,9 +164,13 @@ export function SessionRunner({
   const [targetSetsState, targetSetsFormAction] = useActionState(updateTargetSetsAction, initialUpdateTargetSetsState);
   const [substituteState, substituteFormAction] = useActionState(substituteExerciseAction, initialSubstituteState);
   const exerciseForTimer = exercises[exerciseIndex];
-  const { remaining: restRemaining, skip: skipRest } = useRestTimer({
+  const { remaining: restRemaining, skip: skipRest, adjust } = useRestTimer({
     attempt,
-    exerciseId: exerciseForTimer?.id,
+    session,
+    exercises,
+    exerciseIndex,
+    initialExerciseId,
+    setExerciseIndex,
     restSeconds: exerciseForTimer?.restSeconds ?? 0,
   });
 
@@ -906,14 +910,7 @@ export function SessionRunner({
                 alternative was leaving a save button and a countdown side by
                 side, which is how the layout got crowded in the first place. */}
             {restRemaining !== null && restRemaining > 0 ? (
-              <button
-                type="button"
-                onClick={skipRest}
-                aria-label={`Descanso, ${formatRestTime(restRemaining)} restantes. Tocar para saltar y registrar el siguiente set.`}
-                className="rounded-2xl bg-zinc-950 px-5 py-4 text-center font-semibold text-emerald-300 ring-1 ring-emerald-300/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-              >
-                Descanso {formatRestTime(restRemaining)} · Saltar
-              </button>
+              <RestControls seconds={restRemaining} skip={skipRest} adjust={adjust} />
             ) : (
               <SubmitButton className="rounded-2xl bg-emerald-300 px-5 py-4 text-center font-semibold text-zinc-950 shadow-lg shadow-emerald-950/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-100">
                 Guardar set {nextSetNumber}
@@ -927,14 +924,7 @@ export function SessionRunner({
                 last set of the exercise, where nothing below it is about to
                 move anyway. */}
             {restRemaining !== null && restRemaining > 0 ? (
-              <button
-                type="button"
-                onClick={skipRest}
-                aria-label={`Descanso, ${formatRestTime(restRemaining)} restantes. Tocar para saltar.`}
-                className="rounded-2xl bg-zinc-950 px-5 py-4 text-center font-semibold text-emerald-300 ring-1 ring-emerald-300/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-              >
-                Descanso {formatRestTime(restRemaining)} · Saltar
-              </button>
+              <RestControls seconds={restRemaining} skip={skipRest} adjust={adjust} />
             ) : null}
 
             <p className="text-sm leading-6 text-emerald-300">Series objetivo completadas para este ejercicio.</p>
@@ -2592,34 +2582,105 @@ function NumericStepperField({
   );
 }
 
-// Only a new confirmed attempt can start rest. Returning to an exercise
-// or editing a set must never resurrect a skipped or expired countdown.
+function RestControls({ seconds, skip, adjust }: {
+  seconds: number;
+  skip: () => void;
+  adjust: (delta: number) => void;
+}) {
+  const style = "rounded-2xl bg-zinc-950 text-emerald-300 ring-1 ring-emerald-300/30 focus-visible:ring-2";
+  return (
+    <div className="grid grid-cols-[3rem_1fr_3rem] gap-2 font-semibold">
+      <button type="button" className={style} onClick={() => adjust(-15)} aria-label="Restar 15 segundos">−15</button>
+      <button type="button" className={`${style} py-4 text-sm leading-6 tabular-nums`} onClick={skip}
+        aria-label={`Descanso, ${formatRestTime(seconds)} restantes. Tocar para saltar.`}>
+        Descanso {formatRestTime(seconds)} · Saltar
+      </button>
+      <button type="button" className={style} onClick={() => adjust(15)} aria-label="Añadir 15 segundos">+15</button>
+    </div>
+  );
+}
+
+type Rest = { exerciseId: string; setId?: string; deadline: number };
+
+function readRest(key: string): Rest | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (typeof value?.exerciseId === "string" && typeof value.setId === "string" &&
+        Number.isSafeInteger(value.deadline) && value.deadline > Date.now()) {
+      return value;
+    }
+  } catch {
+    // Storage can be disabled. The in-memory timer still works.
+  }
+  return null;
+}
+
 function useRestTimer({
-  attempt,
-  exerciseId,
-  restSeconds,
+  attempt, session, exercises, exerciseIndex, initialExerciseId, setExerciseIndex, restSeconds,
 }: {
   attempt: { result: SaveSetActionState; startedAt: number };
-  exerciseId?: string;
+  session: WorkoutSession;
+  exercises: ExerciseWithLoggedSets[];
+  exerciseIndex: number;
+  initialExerciseId?: string | null;
+  setExerciseIndex: (index: number) => void;
   restSeconds: number;
 }) {
+  const key = `reserva:rest:${session.id}`;
+  const exercise = exercises[exerciseIndex];
   const [handled, setHandled] = useState(attempt);
-  const [owner, setOwner] = useState(exerciseId);
-  const [deadline, setDeadline] = useState<number | null>(null);
+  const [owner, setOwner] = useState(exercise?.id);
+  // Undefined until hydration so the first render cannot erase a stored deadline.
+  const [rest, setRest] = useState<Rest | null>();
   const [remaining, setRemaining] = useState<number | null>(null);
 
-  if (owner !== exerciseId || handled !== attempt) {
+  useEffect(() => {
+    if (rest !== undefined) return;
+    function restore() {
+      const stored = session.status === "active" ? readRest(key) : null;
+      const index = stored && (!initialExerciseId || initialExerciseId === stored.exerciseId)
+        ? exercises.findIndex(e => e.id === stored.exerciseId && e.loggedSets.at(-1)?.id === stored.setId)
+        : -1;
+      if (index >= 0) setExerciseIndex(index);
+      setRest(index >= 0 ? stored : null);
+    }
+    restore();
+  }, [rest, key, session.status, initialExerciseId, exercises, setExerciseIndex]);
+
+  if (owner !== exercise?.id) {
+    setOwner(exercise?.id);
+    setRemaining(null);
+  }
+
+  if (handled !== attempt) {
     const saved = attempt.result;
-    const start = handled !== attempt && saved.status === "saved" &&
-      saved.exercisePrescriptionId === exerciseId && restSeconds > 0;
-    setOwner(exerciseId);
+    const start = saved.status === "saved" && saved.exercisePrescriptionId === exercise?.id && restSeconds > 0;
     setHandled(attempt);
-    setDeadline(start ? attempt.startedAt + restSeconds * 1000 : null);
+    setRest(start ? {
+      exerciseId: saved.exercisePrescriptionId,
+      setId: saved.setId,
+      deadline: attempt.startedAt + restSeconds * 1000,
+    } : null);
     setRemaining(start ? restSeconds : null);
+  } else if (rest && (session.status !== "active" || exercise?.id !== rest.exerciseId ||
+      (rest.setId && exercise.loggedSets.at(-1)?.id !== rest.setId))) {
+    setRest(null);
+    setRemaining(null);
   }
 
   useEffect(() => {
-    if (deadline === null) return;
+    if (rest === undefined) return;
+    try {
+      if (rest?.setId) sessionStorage.setItem(key, JSON.stringify(rest));
+      else sessionStorage.removeItem(key);
+    } catch {
+      // Recovery is optional. Never block logging on a storage error.
+    }
+  }, [key, rest]);
+
+  const deadline = rest?.deadline;
+  useEffect(() => {
+    if (deadline === undefined) return;
     const end = deadline;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Callbacks are wake-ups only. Safari can suspend them for the entire rest.
@@ -2629,7 +2690,7 @@ function useRestTimer({
       const seconds = Math.max(0, Math.ceil(ms / 1000));
       setRemaining(seconds);
       if (seconds === 0) {
-        setDeadline(null);
+        setRest(null);
       } else {
         timer = setTimeout(refresh, ms - (seconds - 1) * 1000);
       }
@@ -2651,10 +2712,13 @@ function useRestTimer({
   }, [remaining]);
 
   function skip() {
-    setDeadline(null);
+    setRest(null);
     setRemaining(null);
   }
-  return { remaining, skip };
+  function adjust(delta: number) {
+    setRest(current => current ? { ...current, deadline: current.deadline + delta * 1000 } : current);
+  }
+  return { remaining, skip, adjust };
 }
 
 function formatRestTime(totalSeconds: number) {

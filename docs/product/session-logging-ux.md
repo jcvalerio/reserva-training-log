@@ -2,7 +2,7 @@
 
 ## Return to the next set — UX review, 2026-12-29
 
-**Deadline and compact receipt implemented on branch, pending device validation.** The owner reported that locking the iPhone or opening another app pauses rest. The sketch below illustrates the intent. The runner keeps the existing target inputs, uses an arrow for the suggested next set and announces completion to screen readers as the save button returns. The field test below is still open.
+**Deadline and compact receipt tested on a phone and merged in PR #21.** The owner reported that locking the iPhone or opening another app pauses rest. The sketch below illustrates the intent. The runner keeps the existing target inputs, uses an arrow for the suggested next set and announces completion to screen readers as the save button returns. The follow-up recovery and adjustment checks below are still open on device.
 
 ### What the athlete should see
 
@@ -26,7 +26,13 @@ In `session-runner.tsx`, `useRestTimer` subtracts one per timeout. Suspended cal
 
 1. Capture the submission time per attempt. Activate its deadline only after a successful new set save. This counts network delay and a lock during submission. Discard failed attempts. An edit or rerender must never start a rest.
 2. Compute `max(0, ceil((deadlineMs - Date.now()) / 1000))` on each tick, on becoming visible, on focus and on pageshow. Reconcile immediately on success too. Clear callbacks and listeners on skip, expiry, exercise change and unmount. Ignore stale responses. Announce completion once, without reading every second aloud.
-3. Treat a discarded tab as a separate recovery case. In a follow-up, retain the deadline in session storage keyed by session, exercise and saved set ID. Return a stable ID from the save action first. Restore only against the latest matching active record. Clear on skip, deletion, exercise change or finish. Missing storage must leave logging usable. A locked-screen alert is a separate capability and outside this fix.
+### Same-tab recovery and adjustments
+
+The −15 and +15 buttons change only this rest. The middle button skips it. Reducing the rest to zero never saves a set. The prescribed rest stays unchanged.
+
+Store one deadline per session in session storage with the exercise and saved set IDs. On reload, require an active session, unexpired deadline and matching last set on that exercise. Restore even after the final set so the pain prompt stays in context. An explicit link to a different exercise takes priority. Skipping, switching exercise, deleting the saved set or finishing invalidates recovery. If storage is blocked or lost, the in-memory countdown still works while the page lives.
+
+On iPhone, add 15 seconds, reload the same tab, subtract 15 seconds and check that elapsed time was counted throughout. Skip and reload again. Repeat on the last set of an exercise. Closing the tab, moving devices and locked-screen alerts are outside this behavior. The project has no service worker or push subscription flow. Evaluate alert delivery separately before requesting notification permissions.
 
 ### Acceptance and field test
 

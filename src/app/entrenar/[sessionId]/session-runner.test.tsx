@@ -1179,7 +1179,7 @@ describe("SessionRunner", () => {
     return waitFor(() => {
       const rest = screen.getByRole("button", { name: /^Descanso, / });
       // Same parent, so nothing above it moved.
-      expect(rest.parentElement).toBe(slot);
+      expect(rest.parentElement?.parentElement).toBe(slot);
       expect(screen.queryByRole("button", { name: /^Guardar set/ })).toBeNull();
 
       // The countdown is the skip: one tap returns the primary action.
@@ -1213,6 +1213,63 @@ describe("SessionRunner", () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it("restores adjusted rest for the same saved set and clears it on skip", async () => {
+    const exercise = buildExercise({ restSeconds: 90, targetSets: 3, loggedSets: [buildSet()] });
+    const first = renderRunner({
+      exercises: [exercise],
+      saveSetAction: async () => ({ status: "saved", exercisePrescriptionId: exercise.id, setNumber: 1, setId: "set-1" }),
+    });
+    fireEvent.submit(screen.getByRole("button", { name: "Guardar set 2" }).closest("form")!);
+    fireEvent.click(await screen.findByRole("button", { name: "Añadir 15 segundos" }));
+    first.unmount();
+    const resumed = renderRunner({ exercises: [exercise] });
+    expect(screen.getByText("Descanso 1:45 · Saltar")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Restar 15 segundos" }));
+    fireEvent.click(screen.getByText("Descanso 1:30 · Saltar"));
+    resumed.unmount();
+    renderRunner({ exercises: [exercise] });
+    expect(screen.getByRole("button", { name: "Guardar set 2" })).toBeVisible();
+  });
+
+  it("returns to a finished exercise during rest and stops at zero without saving", () => {
+    const exercise = buildExercise({ targetSets: 1, loggedSets: [buildSet()] });
+    sessionStorage.setItem("reserva:rest:session-1", JSON.stringify({
+      exerciseId: exercise.id, setId: "set-1", deadline: Date.now() + 10000,
+    }));
+    const save = vi.fn(async (): Promise<SaveSetActionState> => ({ status: "idle" }));
+    renderRunner({
+      exercises: [exercise, buildExercise({ id: "exercise-b", exerciseNameEs: "Remo" })],
+      saveSetAction: save,
+    });
+    expect(screen.getByText("Series objetivo completadas para este ejercicio.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Restar 15 segundos" }));
+    expect(screen.queryByRole("button", { name: /^Descanso,/ })).toBeNull();
+    expect(sessionStorage.getItem("reserva:rest:session-1")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps logging available when session storage is blocked", () => {
+    const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("Storage disabled");
+    });
+    try {
+      renderRunner({ exercises: [buildExercise()] });
+      expect(screen.getByRole("button", { name: "Guardar set 1" })).toBeVisible();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("discards a stored rest when a replacement set reuses its number", () => {
+    const exercise = buildExercise({ loggedSets: [buildSet()] });
+    sessionStorage.setItem("reserva:rest:session-1", JSON.stringify({
+      exerciseId: exercise.id, setId: "deleted", deadline: Date.now() + 60000,
+    }));
+    renderRunner({ exercises: [exercise] });
+    expect(sessionStorage.getItem("reserva:rest:session-1")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Descanso,/ })).toBeNull();
   });
 
   it("shows the saved side and next side on resume", () => {

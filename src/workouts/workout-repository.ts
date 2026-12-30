@@ -520,14 +520,15 @@ export type SaveSetInput = {
   exercisePrescriptionId: string;
 } & UpdateSetInput;
 
-export async function saveSetForSession(input: SaveSetInput): Promise<{ setNumber: number }> {
+export async function saveSetForSession(input: SaveSetInput): Promise<{ setNumber: number; setId: string }> {
   const exerciseLogId = await ensureExerciseLog(input.workoutSessionId, input.exercisePrescriptionId);
 
   const existingSets = await db.select().from(setLog).where(eq(setLog.exerciseLogId, exerciseLogId));
   const setNumber = existingSets.length + 1;
 
+  const setId = randomUUID();
   await db.insert(setLog).values({
-    id: randomUUID(),
+    id: setId,
     exerciseLogId,
     setNumber,
     side: input.side,
@@ -540,7 +541,7 @@ export async function saveSetForSession(input: SaveSetInput): Promise<{ setNumbe
     notes: input.notes,
   });
 
-  return { setNumber };
+  return { setNumber, setId };
 }
 
 /**
