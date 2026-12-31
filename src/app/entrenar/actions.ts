@@ -604,18 +604,6 @@ export type SetLoadingModelActionState =
   | { status: "saved" }
   | { status: "error"; message: string };
 
-/**
- * The one-tap "¿lleva discos?" from inside a session.
- *
- * It exists here rather than only on a settings screen because the moment you
- * discover the app does not know how a machine loads is the moment you are
- * standing in front of it. Sending someone to /perfil mid-session to answer a
- * yes/no question is how a feature goes unused.
- *
- * A "no" is recorded as a real answer ("other"), not left null — otherwise the
- * question reappears every session and becomes noise. Same reasoning as
- * storing a real 0 for "no pain".
- */
 export async function setExerciseLoadingModelAction(
   _previousState: SetLoadingModelActionState,
   formData: FormData,

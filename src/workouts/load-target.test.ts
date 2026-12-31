@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stepStack, type PinStack } from "@/training/pin-stack";
-import { parseStack, readStack, stackColumns } from "@/training/pin-stack-schema";
+import { parseStack, readStack, savedStack, stackColumns } from "@/training/pin-stack-schema";
 import { resolveLoadTarget } from "./load-target";
 
 const stack: PinStack = { increment: { value: 5, unit: "kg" }, addOn: null };
@@ -36,6 +36,12 @@ describe("pin stack targets", () => {
     expect(stepStack(pounds, 47.63, -1)?.kg).toBe(45.36);
     expect(stepStack(stack, 5, -1)).toBeUndefined();
     expect(stepStack(stack, "", 1)?.kg).toBe(5);
+  });
+
+  it.each(["other", "plate_loaded"] as const)("keeps saved pins inactive for %s", loadingModel => {
+    const setup = { ...stackColumns(stack), loadingModel };
+    expect(readStack(setup)).toBeNull();
+    expect(savedStack(setup)).toEqual(stack);
   });
 
   it("validates units and add-ons and clears all stack fields", () => {

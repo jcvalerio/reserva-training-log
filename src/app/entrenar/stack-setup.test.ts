@@ -44,3 +44,8 @@ it("rejects invalid stacks and exercises outside the athlete's session", async (
   expect((await submit("stack")).status).toBe("error");
   expect(save).not.toHaveBeenCalled();
 });
+
+it.each(["other", "plate_loaded"])("changes only the active mode for %s", async loadingModel => {
+  expect(await submit(loadingModel)).toEqual({ status: "saved" });
+  expect(save).toHaveBeenCalledWith("profile", "gym", "Remo", "exercise", { loadingModel });
+});

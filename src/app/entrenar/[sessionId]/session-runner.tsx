@@ -6,15 +6,14 @@ import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { formatKg, formatRestTime, roundKgValue } from "@/lib/format";
 
 import type { SetLoadingModelAction, SetPlateBuildAction } from "./plate-actions";
-import { StackPanels } from "./stack-panel";
+import { LoadingPanels } from "./loading-panel";
 import { stackLabel, stackLoadAt, stepStack, type PinStack } from "@/training/pin-stack";
 import { resolveLoadTarget } from "@/workouts/load-target";
-import { PlateBuildSection, PlateStepLine } from "./plate-panel";
+import { PlateStepLine } from "./plate-panel";
 import type { PlanSessionTemplate } from "@/plans/plan-repository";
 import { convertDurationValue, durationInputToSeconds, secondsToDurationInput } from "@/training/duration";
 import type { DurationUnit } from "@/training/duration";
 import { painLocationLabelsEs, painLocations } from "@/training/muscle-taxonomy";
-import { formatPlateCounts } from "@/training/plate-math";
 import { rirValues, toDisplayRir } from "@/training/rir";
 import { rpeLabelsEs } from "@/training/rpe";
 import type { Rpe } from "@/training/rpe";
@@ -454,14 +453,6 @@ export function SessionRunner({
   const rawDefaultWeightKg =
     lastSet?.actualWeightKg ?? truePrefillKg ?? plateStepWeightKg ?? suggestedWeightKg ?? "";
 
-  // Built once and placed by whichever branch renders. Both need identical
-  // props, and the panel carries editor state — two call sites would be two
-  // components that reset each other as the previous-performance branch flips.
-  //
-  // `null` only when the exercise is not plate-loaded AND there is nothing to
-  // ask, so the empty case collapses the whole card rather than leaving a
-  // bordered box with nothing in it.
-  const askLoadingModel = currentExercise.hasPlateInventory && currentExercise.loadingModel === null;
   const hasCues = Boolean(currentExercise.notesEs) || currentExercise.painSensitive;
   const canSubstitute = isLoggingAllowed && !showSubstitutePanel;
   const hasPreviousSets = Boolean(previousPerformance && previousPerformance.sets.length > 0);
@@ -655,49 +646,6 @@ export function SessionRunner({
       </div>
     </details>
   );
-
-  const plateSection =
-    plateAssist || askLoadingModel ? (
-      <details key={`plates:${currentExercise.id}`} className={SUPPORT_PANEL}>
-        {/* The summary IS the state. A recorded build is one short phrase and
-            the single most useful thing this section knows, so it rides the
-            line the athlete is already reading — amber once it no longer
-            matches what they logged, so a stale one is visible without
-            opening anything.
-
-            With nothing recorded it reads "Registrar los discos" and carries
-            NO mass. That is invariant 14 enforced by layout rather than by
-            convention: only a build the athlete gave us may state a weight. */}
-        <summary className={SUPPORT_SUMMARY}>
-          {plateAssist?.savedBuild ? (
-            <>
-              Discos
-              <span
-                className={`font-semibold ${plateAssist.savedBuildIsStale ? "text-amber-200" : "text-zinc-200"}`}
-              >
-                {formatPlateCounts(plateAssist.savedBuild.perSide)} por lado ·{" "}
-                {formatKg(String(plateAssist.savedBuild.totalKg), 1)}
-              </span>
-            </>
-          ) : askLoadingModel ? (
-            "¿Esta máquina usa discos?"
-          ) : (
-            "Registrar los discos"
-          )}
-        </summary>
-
-        <div className="mt-2">
-          <PlateBuildSection
-            assist={plateAssist}
-            askLoadingModel={askLoadingModel}
-            exerciseNameEs={currentExercise.exerciseNameEs}
-            sessionId={session.id}
-            setLoadingModelAction={setLoadingModelAction}
-            setPlateBuildAction={setPlateBuildAction}
-          />
-        </div>
-      </details>
-    ) : null;
 
   const detailsSection =
     hasCues || hasPreviousSets || canSubstitute ? (
@@ -1066,9 +1014,8 @@ export function SessionRunner({
         {todaysSetsPanel}
         {suggestionPanel}
         {previousSessionPanel}
-        {plateSection}
-        <StackPanels exercises={exercises} currentId={currentExercise.id}
-          sessionId={session.id} action={setLoadingModelAction} />
+        <LoadingPanels exercises={exercises} currentId={currentExercise.id}
+          sessionId={session.id} action={setLoadingModelAction} plateAction={setPlateBuildAction} />
         {detailsSection}
         {sessionInfoPanel}
       </div>

@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { getDefaultGym, getExerciseSetupsForNames, resolvePlateInventory } from "@/training/gym-repository";
 import type { ExerciseSetup } from "@/db/schema";
 import type { PinStack } from "@/training/pin-stack";
-import { readStack } from "@/training/pin-stack-schema";
+import { readStack, savedStack } from "@/training/pin-stack-schema";
 import { buildLoadAssist, type LoadAssist } from "./load-assistant";
 import { splitPlannedAndBonusSets } from "./set-split";
 import type { LoadingModel } from "@/training/plate-math";
@@ -65,6 +65,7 @@ export type ExerciseWithLoggedSets = ExercisePrescription & {
   setupNotesEs: string | null;
   loadingModel: LoadingModel | null;
   stack?: PinStack | null;
+  inactiveStack?: PinStack | null;
   /** Null unless the exercise is plate-loaded AND the gym has discs recorded.
    *  Computed on the server: the enumeration behind it does not belong on a
    *  phone between sets. */
@@ -293,6 +294,7 @@ export async function getSessionRunDetails(session: WorkoutSession): Promise<Ses
         setupNotesEs: setup?.setupNotesEs ?? null,
         loadingModel: setup?.loadingModel ?? null,
         stack: readStack(setup),
+        inactiveStack: setup?.loadingModel === "stack" ? null : savedStack(setup),
         // Computed here and serialised as plain data. The enumeration behind
         // it is 125,970 multisets at plate-math's caps; session-runner.tsx is a
         // client component, so running it there would put that on a phone

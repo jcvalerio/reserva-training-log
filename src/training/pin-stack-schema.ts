@@ -22,7 +22,11 @@ export function parseStack(form: FormData) {
 type StoredStack = Pick<ExerciseSetup, "loadingModel" | "incrementValue" | "incrementUnit" | "addOnValue" | "addOnUnit">;
 
 export function readStack(setup?: StoredStack | null): PinStack | null {
-  if (setup?.loadingModel !== "stack") return null;
+  return setup?.loadingModel === "stack" ? savedStack(setup) : null;
+}
+
+export function savedStack(setup?: StoredStack | null): PinStack | null {
+  if (!setup) return null;
   const parsed = stackSchema.safeParse({
     increment: { value: setup.incrementValue, unit: setup.incrementUnit },
     addOn: setup.addOnValue == null ? null : { value: setup.addOnValue, unit: setup.addOnUnit },
