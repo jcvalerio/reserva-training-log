@@ -2848,7 +2848,8 @@ it("switches from pins to plates to manual and restores the saved pin settings",
   expect(submitted).toHaveLength(0);
   expect(screen.getByRole("button", { name: "Peso siguiente de la torre" })).toBeVisible();
   tap("Usar discos");
-  await waitFor(() => expect(submitted[0]?.get("loadingModel")).toBe("plate_loaded"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Torre con pin" })).toBeEnabled());
+  expect(submitted[0]?.get("loadingModel")).toBe("plate_loaded");
   expect(submitted[0].has("incrementValue")).toBe(false);
   const inactive = { ...machine, stack: null, inactiveStack: stack };
   view.rerender(runnerElement(props({ ...inactive, loadingModel: "plate_loaded", loadAssist: buildLoadAssist({
@@ -2858,7 +2859,8 @@ it("switches from pins to plates to manual and restores the saved pin settings",
   expect(screen.getByText("Armar desde cero")).toBeVisible();
   tap("Peso manual");
   tap("Usar peso manual");
-  await waitFor(() => expect(submitted[1]?.get("loadingModel")).toBe("other"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Torre con pin" })).toBeEnabled());
+  expect(submitted[1]?.get("loadingModel")).toBe("other");
   view.rerender(runnerElement(props({ ...inactive, loadingModel: "other" })));
   expect(screen.queryByText("Armar desde cero")).toBeNull();
   expect(screen.queryByRole("button", { name: "Peso siguiente de la torre" })).toBeNull();
@@ -2866,6 +2868,7 @@ it("switches from pins to plates to manual and restores the saved pin settings",
   expect(screen.getByLabelText("Salto entre posiciones")).toHaveValue(5);
   expect(screen.getByLabelText("Pesa adicional (opcional)")).toHaveValue(2.5);
   tap("Guardar torre");
-  await waitFor(() => expect(submitted[2]?.get("loadingModel")).toBe("stack"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Torre con pin" })).toBeEnabled());
+  expect(submitted[2]?.get("loadingModel")).toBe("stack");
   expect(submitted[2].get("addOnValue")).toBe("2.5");
 });
