@@ -6,6 +6,9 @@ import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { formatKg, formatRestTime, roundKgValue } from "@/lib/format";
 
 import type { SetLoadingModelAction, SetPlateBuildAction } from "./plate-actions";
+import { StackPanel } from "./stack-panel";
+import { stackLabel, stackLoadAt, stepStack, type PinStack } from "@/training/pin-stack";
+import { resolveLoadTarget } from "@/workouts/load-target";
 import { PlateBuildSection, PlateStepLine } from "./plate-panel";
 import type { PlanSessionTemplate } from "@/plans/plan-repository";
 import { convertDurationValue, durationInputToSeconds, secondsToDurationInput } from "@/training/duration";
@@ -18,9 +21,7 @@ import type { Rpe } from "@/training/rpe";
 import type { ProgressionAction, ProgressionRiskFlag } from "@/training/progression";
 import {
   buildProgressionSuggestion,
-  isRepsFirstIncrease,
   splitPlannedAndBonusSets,
-  suggestNextWeightKg,
 } from "@/workouts/progression-view";
 import { reassignOptionsFor, type ReassignOption } from "@/workouts/exercise-reassignment";
 import { isExerciseComplete, loggedSetCounts, nextUnfinishedIndex } from "@/workouts/session-finish";
@@ -403,18 +404,15 @@ export function SessionRunner({
         loadFlaggedPrescriptionIds.includes(currentExercise.id),
       )
     : null;
-  const repsFirstIncrease = previousSuggestion
-    ? isRepsFirstIncrease(previousSuggestion.action, currentExercise.loadMechanism, currentExercise.isCompound)
-    : false;
-  const suggestedWeightKg =
-    previousLastSet?.actualWeightKg && previousSuggestion
-      ? suggestNextWeightKg(
-          previousLastSet.actualWeightKg,
-          previousSuggestion.action,
-          currentExercise.loadMechanism,
-          currentExercise.isCompound,
-        )
-      : null;
+  const target = resolveLoadTarget(previousLastSet?.actualWeightKg, previousSuggestion, currentExercise);
+  const repsFirstIncrease = target?.repsFirst ?? false;
+  const suggestedWeightKg = target?.weightKg;
+  const stack = currentExercise.stack;
+  const canConfigureStack = !isDuration && (
+    currentExercise.loadingModel === "stack" ||
+    ((currentExercise.loadingModel === null || currentExercise.loadingModel === "other") &&
+      (currentExercise.loadMechanism === "machine" || currentExercise.loadMechanism === null))
+  );
 
   // What the bar will actually weigh, when the athlete has told us what is on
   // it. 3 x 45 lb is 122.47 kg; someone who typed 122 last week was rounding a
@@ -552,7 +550,9 @@ export function SessionRunner({
                 <span
                   className={`rounded-xl px-3 py-2 text-sm font-semibold ${suggestionClass(previousSuggestion.action)}`}
                 >
-                  {repsFirstIncrease ? "Añade una repetición" : suggestionLabelEs(previousSuggestion.action)}
+                  {stack && previousSuggestion.stop ? "Detén el ejercicio"
+                    : stack && target && !target.weightKg && previousSuggestion.action === "increase" ? "Revisa el pin"
+                    : repsFirstIncrease ? "Añade una repetición" : suggestionLabelEs(previousSuggestion.action)}
                   {/* No number when the discs can express the move. The badge
                       shows suggestNextWeightKg — a flat percentage of the last
                       load, rounded to the nearest half kilo — while the line
@@ -576,9 +576,7 @@ export function SessionRunner({
               </summary>
 
               <p className="mt-2 text-xs leading-5 text-zinc-400">
-                {repsFirstIncrease
-                  ? "Ejercicio de aislamiento: manten el peso y suma una repetición antes de subir carga."
-                  : previousSuggestion.reasonEs}
+                {target?.reason ?? previousSuggestion.reasonEs}
               </p>
               <Link
                 href="/guia?open=matematica"
@@ -904,6 +902,8 @@ export function SessionRunner({
               <StrengthSetFields
                 draft={draft}
                 edit={edit}
+                stack={stack}
+                stop={Boolean(stack && previousSuggestion?.stop)}
                 defaultWeightKg={defaultWeightKg}
                 defaultReps={defaultReps}
                 targetRir={currentExercise.targetRir}
@@ -1073,6 +1073,10 @@ export function SessionRunner({
         {suggestionPanel}
         {previousSessionPanel}
         {plateSection}
+        {canConfigureStack && (
+          <StackPanel key={currentExercise.id} stack={stack} exerciseName={currentExercise.exerciseNameEs}
+            sessionId={session.id} action={setLoadingModelAction} />
+        )}
         {detailsSection}
         {sessionInfoPanel}
       </div>
@@ -2350,6 +2354,8 @@ function DurationSetInput({ defaultSeconds, draft, edit }: { defaultSeconds: num
 }
 
 function StrengthSetFields({
+  stop,
+  stack,
   draft,
   edit,
   defaultWeightKg,
@@ -2357,6 +2363,8 @@ function StrengthSetFields({
   targetRir,
   selectedRir,
 }: {
+  stop?: boolean;
+  stack?: PinStack | null;
   defaultWeightKg: number | "";
   defaultReps: number | "";
   targetRir: number | null;
@@ -2371,6 +2379,7 @@ function StrengthSetFields({
   const [localReps, setReps] = useState<number | "">(defaultReps);
   const weight = edit ? draft?.weight ?? defaultWeightKg : localWeight;
   const reps = edit ? draft?.reps ?? defaultReps : localReps;
+  const selectedLoad = stack && weight !== "" ? stackLoadAt(stack, weight) : null;
 
   return (
     <>
@@ -2378,11 +2387,9 @@ function StrengthSetFields({
         <NumericStepperField
           label="Peso (kg)"
           name="actualWeightKg"
+          stack={stack}
           inputMode="decimal"
           step={0.5}
-          // The ± buttons still move in half kilos; typing is not restricted
-          // to them. A plate-loaded bar lands on 122.47, and an athlete
-          // reading a machine's scale may well want 20.2.
           inputStep={0.01}
           min={0.5}
           max={999}
@@ -2400,6 +2407,12 @@ function StrengthSetFields({
           onChange={edit ? reps => edit({ reps }) : setReps}
         />
       </div>
+
+      {stack && (
+        <p className="text-xs text-zinc-300">
+          {stop ? "Detén el ejercicio. Revisa la alerta de dolor." : weight === "" ? "Selecciona el pin con − y +." : selectedLoad ? `Pin · ${stackLabel(stack, selectedLoad)}` : "Peso fuera de los saltos configurados. Revisa el pin."}
+        </p>
+      )}
 
       <div className="grid gap-1 text-sm font-medium text-zinc-300">
         <span>Reps en reserva (RIR)</span>
@@ -2431,6 +2444,7 @@ function StrengthSetFields({
 // adjusted with one thumb without opening the iOS keyboard for every set —
 // mirrors the plate/rep-increment steppers competitor logging apps use.
 function NumericStepperField({
+  stack,
   label,
   name,
   inputMode,
@@ -2441,6 +2455,7 @@ function NumericStepperField({
   value,
   onChange,
 }: {
+  stack?: PinStack | null;
   label: string;
   name: string;
   inputMode: "decimal" | "numeric";
@@ -2471,7 +2486,14 @@ function NumericStepperField({
 }) {
   const inputId = useId();
 
+  const lower = stack ? stepStack(stack, value, -1) : null;
+  const higher = stack ? stepStack(stack, value, 1) : null;
   function adjust(delta: number) {
+    if (stack) {
+      const load = delta > 0 ? higher : lower;
+      if (load) onChange(load.kg);
+      return;
+    }
     const base = value === "" ? min - delta : value;
     const next = Math.min(max, Math.max(min, Number((base + delta).toFixed(2))));
     onChange(next);
@@ -2487,7 +2509,8 @@ function NumericStepperField({
         <button
           type="button"
           onClick={() => adjust(-step)}
-          aria-label={`Restar ${step}`}
+          disabled={Boolean(stack && !lower)}
+          aria-label={stack ? "Peso anterior de la torre" : `Restar ${step}`}
           className="flex h-11 items-center justify-center rounded-xl bg-zinc-950 text-lg font-semibold text-zinc-300 ring-1 ring-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
         >
           −
@@ -2508,7 +2531,8 @@ function NumericStepperField({
         <button
           type="button"
           onClick={() => adjust(step)}
-          aria-label={`Sumar ${step}`}
+          disabled={Boolean(stack && !higher)}
+          aria-label={stack ? "Peso siguiente de la torre" : `Sumar ${step}`}
           className="flex h-11 items-center justify-center rounded-xl bg-zinc-950 text-lg font-semibold text-zinc-300 ring-1 ring-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
         >
           +

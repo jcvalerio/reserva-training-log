@@ -2,9 +2,9 @@
 
 Short and rolling: what is immediately next. **For where the project is and what constrains a new feature, read `docs/product/project-status.md` first.** For how any past decision was reached, `docs/product/implementation-log.md` is the source of truth.
 
-## Recommended next slice — selectable machine loads
+## Recommended next slice — fixed dumbbell racks
 
-[Issue #5](https://github.com/jcvalerio/reserva-training-log/issues/5) remains relevant for pin stacks. Check the existing per-gym exercise setup fields for increments and add-ons before proposing another migration. The same exercise may use different machines in two gyms. Keep the existing plate-loaded calculation separate, preserve pain and load guardrails, and never round above the allowed increase. Test a known stack with no acceptable next load, a usable add-on, and an unknown setup. Treat fixed dumbbell inventory as a separate follow-up.
+[Issue #5](https://github.com/jcvalerio/reserva-training-log/issues/5) also covers dumbbells. Confirm how testers record weight per hand before replacing the fixed +2 kg suggestion. A rack can skip sizes, so use a list of available weights per gym. Preserve manual entry and the existing fallback for unknown racks.
 
 ## Earlier runner context — PR #19
 

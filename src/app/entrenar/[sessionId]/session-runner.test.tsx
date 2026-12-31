@@ -2782,3 +2782,24 @@ describe("SessionRunner — what to put on the bar", () => {
     expect(screen.queryByText("discos en total, sin contar la barra")).not.toBeInTheDocument();
   });
 });
+
+it("prefills the matching pin, suggests reps and lets the athlete override the weight", () => {
+  const exercise = buildExercise({
+    loadingModel: "stack",
+    stack: { increment: { value: 5, unit: "kg" }, addOn: null },
+    previousPerformance: {
+      sessionId: "previous", prescriptionType: "strength", targetRepMax: 10, targetSets: 1, isUnilateral: false,
+      sets: [buildSet({ actualWeightKg: "50.00", actualReps: 10, rir: 2, painScore: 0 })],
+    },
+  });
+  renderRunner({ exercises: [exercise] });
+  const weight = screen.getByLabelText("Peso (kg)");
+  expect(weight).toHaveValue(50);
+  expect(screen.getByText("Añade una repetición")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Peso siguiente de la torre" }));
+  expect(weight).toHaveValue(55);
+  fireEvent.change(weight, { target: { value: "51" } });
+  expect(screen.getByText(/Peso fuera de los saltos/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Peso anterior de la torre" }));
+  expect(weight).toHaveValue(50);
+});
