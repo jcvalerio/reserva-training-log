@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { ExerciseImprovementRow } from "./improvement";
 import { buildSessionRecap, findPersonalRecords, type SessionRecapExercise } from "./session-recap";
 import type { SetLog } from "./workout-repository";
 
@@ -23,42 +22,18 @@ function buildSet(overrides: Partial<SetLog> = {}): SetLog {
   };
 }
 
-function buildImprovementRow(overrides: Partial<ExerciseImprovementRow> = {}): ExerciseImprovementRow {
-  return {
-    exerciseNameEs: "Prensa de piernas",
-    latestCompletedAt: new Date("2026-07-20T12:00:00Z"),
-    improvement: {
-      improved: true,
-      signals: ["volume_load"],
-      latestVolumeLoadKg: 800,
-      previousVolumeLoadKg: 700,
-      latestMaxPain: 0,
-      previousMaxPain: 0,
-      latestAvgWeightKg: 80,
-      previousAvgWeightKg: 70,
-      latestAvgReps: 10,
-      previousAvgReps: 10,
-      latestEstimated1RmKg: null,
-      previousEstimated1RmKg: null,
-      latestAsymmetryGapKg: null,
-      previousAsymmetryGapKg: null,
-    },
-    ...overrides,
-  };
-}
-
 const session = { startedAt: new Date("2026-07-20T11:00:00Z"), completedAt: new Date("2026-07-20T12:00:00Z") };
 
 describe("buildSessionRecap", () => {
   it("computes duration in whole minutes from startedAt/completedAt", () => {
-    const recap = buildSessionRecap([], session, []);
+    const recap = buildSessionRecap([], session);
 
     expect(recap.durationMinutes).toBe(60);
   });
 
   it("returns a null duration when either timestamp is missing", () => {
-    expect(buildSessionRecap([], { startedAt: null, completedAt: session.completedAt }, []).durationMinutes).toBeNull();
-    expect(buildSessionRecap([], { startedAt: session.startedAt, completedAt: null }, []).durationMinutes).toBeNull();
+    expect(buildSessionRecap([], { startedAt: null, completedAt: session.completedAt }).durationMinutes).toBeNull();
+    expect(buildSessionRecap([], { startedAt: session.startedAt, completedAt: null }).durationMinutes).toBeNull();
   });
 
   it("counts every logged set regardless of exercise type", () => {
@@ -67,7 +42,7 @@ describe("buildSessionRecap", () => {
       { exerciseNameEs: "Plancha", prescriptionType: "duration", loggedSets: [buildSet({ actualWeightKg: null, actualReps: null, rir: null, actualDurationSeconds: 60 })] },
     ];
 
-    const recap = buildSessionRecap(exercises, session, []);
+    const recap = buildSessionRecap(exercises, session);
 
     expect(recap.completedSetCount).toBe(3);
   });
@@ -86,62 +61,47 @@ describe("buildSessionRecap", () => {
       },
     ];
 
-    const recap = buildSessionRecap(exercises, session, []);
+    const recap = buildSessionRecap(exercises, session);
 
     expect(recap.totalVolumeLoadKg).toBe(800);
   });
 
-  it("counts an exercise as comparable and improved when its improvement row matches this session's name and completedAt", () => {
-    const exercises: SessionRecapExercise[] = [
-      { exerciseNameEs: "Prensa de piernas", prescriptionType: "strength", loggedSets: [buildSet()] },
-    ];
-    const improvementRows = [buildImprovementRow({ exerciseNameEs: "Prensa de piernas" })];
+  const press: SessionRecapExercise = {
+    exerciseNameEs: "Prensa", prescriptionType: "strength", loggedSets: [buildSet()],
+  };
 
-    const recap = buildSessionRecap(exercises, session, improvementRows);
-
+  it("compares only the last instance while checking records against all earlier workouts", () => {
+    const history = new Map([["Prensa", [
+      [buildSet({ actualWeightKg: "70.00" })],
+      [buildSet({ actualWeightKg: "90.00" })],
+    ]]]);
+    const recap = buildSessionRecap([press], session, history);
     expect(recap.comparableCount).toBe(1);
     expect(recap.improvedCount).toBe(1);
+    expect(recap.highlights).toEqual([{ exerciseNameEs: "Prensa", signal: "load_at_reps", previous: 70, current: 80 }]);
+    expect(recap.personalRecords).toEqual([]);
   });
 
-  it("excludes an improvement row for an exercise not in this session", () => {
-    const exercises: SessionRecapExercise[] = [
-      { exerciseNameEs: "Prensa de piernas", prescriptionType: "strength", loggedSets: [buildSet()] },
-    ];
-    const improvementRows = [buildImprovementRow({ exerciseNameEs: "Sentadilla" })];
-
-    const recap = buildSessionRecap(exercises, session, improvementRows);
-
-    expect(recap.comparableCount).toBe(0);
+  it("omits unrelated history and exercises without a set", () => {
+    const history = new Map([["Remo", [[buildSet()]]]]);
+    const empty = { ...press, exerciseNameEs: "Remo", loggedSets: [] };
+    expect(buildSessionRecap([press, empty], session, history).comparableCount).toBe(0);
   });
 
-  it("excludes an improvement row whose latestCompletedAt doesn't match this session (a same-named exercise from another session)", () => {
-    const exercises: SessionRecapExercise[] = [
-      { exerciseNameEs: "Prensa de piernas", prescriptionType: "strength", loggedSets: [buildSet()] },
-    ];
-    const improvementRows = [
-      buildImprovementRow({ exerciseNameEs: "Prensa de piernas", latestCompletedAt: new Date("2026-06-01T12:00:00Z") }),
-    ];
-
-    const recap = buildSessionRecap(exercises, session, improvementRows);
-
-    expect(recap.comparableCount).toBe(0);
+  it("does not compare malformed strength history or count unchanged sets as improvement", () => {
+    const invalid = new Map([["Prensa", [[buildSet({ actualReps: null })]]]]);
+    expect(buildSessionRecap([press], session, invalid).comparableCount).toBe(0);
+    const unchanged = buildSessionRecap([press], session, new Map([["Prensa", [[buildSet()]]]]));
+    expect(unchanged.comparableCount).toBe(1);
+    expect(unchanged.improvedCount).toBe(0);
+    expect(unchanged.highlights).toEqual([]);
   });
 
-  it("does not count a comparable-but-not-improved exercise toward improvedCount", () => {
-    const exercises: SessionRecapExercise[] = [
-      { exerciseNameEs: "Prensa de piernas", prescriptionType: "strength", loggedSets: [buildSet()] },
-    ];
-    const improvementRows = [
-      buildImprovementRow({
-        exerciseNameEs: "Prensa de piernas",
-        improvement: { ...buildImprovementRow().improvement, improved: false, signals: [] },
-      }),
-    ];
-
-    const recap = buildSessionRecap(exercises, session, improvementRows);
-
-    expect(recap.comparableCount).toBe(1);
-    expect(recap.improvedCount).toBe(0);
+  it("prioritizes explicit pain relief over other signals without counting an exercise twice", () => {
+    const history = new Map([["Prensa", [[buildSet({ actualReps: 9, painScore: 3 })]]]]);
+    const recap = buildSessionRecap([press], session, history);
+    expect(recap.highlights).toEqual([{ exerciseNameEs: "Prensa", signal: "pain", previous: 3, current: 0 }]);
+    expect(recap.improvedCount).toBe(1);
   });
 
   it("reports zero comparable exercises for a first-ever session with no improvement rows at all", () => {
@@ -149,7 +109,7 @@ describe("buildSessionRecap", () => {
       { exerciseNameEs: "Prensa de piernas", prescriptionType: "strength", loggedSets: [buildSet()] },
     ];
 
-    const recap = buildSessionRecap(exercises, session, []);
+    const recap = buildSessionRecap(exercises, session);
 
     expect(recap.comparableCount).toBe(0);
     expect(recap.improvedCount).toBe(0);
@@ -160,7 +120,7 @@ describe("buildSessionRecap", () => {
       { exerciseNameEs: "Prensa de piernas", prescriptionType: "strength", loggedSets: [buildSet()] },
     ];
 
-    expect(buildSessionRecap(exercises, session, []).personalRecords).toEqual([]);
+    expect(buildSessionRecap(exercises, session).personalRecords).toEqual([]);
   });
 
   it("threads personalRecords through from findPersonalRecords when prior instances are passed", () => {
@@ -178,7 +138,7 @@ describe("buildSessionRecap", () => {
       ["Prensa de piernas", [[buildSet({ actualWeightKg: "40.00", actualReps: 20 })]]], // 800
     ]);
 
-    const recap = buildSessionRecap(exercises, session, [], priorInstancesByName);
+    const recap = buildSessionRecap(exercises, session, priorInstancesByName);
 
     expect(recap.personalRecords).toEqual([
       { exerciseNameEs: "Prensa de piernas", kind: "volume_load", valueKg: 900 },
@@ -347,7 +307,7 @@ describe("buildSessionRecap — contaminated rows never throw", () => {
       { exerciseNameEs: "Extensión de espalda en máquina", prescriptionType: "strength", loggedSets: [durationShapedSet] },
     ];
 
-    expect(() => buildSessionRecap(exercises, session, [])).not.toThrow();
+    expect(() => buildSessionRecap(exercises, session)).not.toThrow();
   });
 
   it("excludes an unreadable exercise from volume rather than guessing at zero", () => {
@@ -355,7 +315,7 @@ describe("buildSessionRecap — contaminated rows never throw", () => {
       { exerciseNameEs: "Extensión de espalda en máquina", prescriptionType: "strength", loggedSets: [durationShapedSet] },
     ];
 
-    expect(buildSessionRecap(exercises, session, []).totalVolumeLoadKg).toBe(0);
+    expect(buildSessionRecap(exercises, session).totalVolumeLoadKg).toBe(0);
   });
 
   it("claims no personal record against history it cannot read", () => {

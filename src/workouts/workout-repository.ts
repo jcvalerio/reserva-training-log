@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/db";
@@ -427,20 +427,12 @@ export async function getPreviousExercisePerformance(
   };
 }
 
-/**
- * Every strength-type set from every completed instance of the given
- * exercise names, across the athlete's whole history except the given
- * session — the raw material for a personal-record check (see
- * session-recap.ts's findPersonalRecords). Unlike
- * getRecentExerciseInstancesByName, this is not capped per exercise: a
- * record has to beat every prior instance, not just the last one or two.
- */
 export async function getPriorStrengthInstancesForNames(
   athleteProfileId: string,
   exerciseNamesEs: string[],
-  excludeSessionId: string,
+  completedAt: Date | null,
 ): Promise<Map<string, SetLog[][]>> {
-  if (exerciseNamesEs.length === 0) {
+  if (!completedAt || exerciseNamesEs.length === 0) {
     return new Map();
   }
 
@@ -455,9 +447,10 @@ export async function getPriorStrengthInstancesForNames(
         eq(workoutSession.status, "completed"),
         eq(exercisePrescription.prescriptionType, "strength"),
         inArray(exercisePrescription.exerciseNameEs, exerciseNamesEs),
-        ne(workoutSession.id, excludeSessionId),
+        lt(workoutSession.completedAt, completedAt),
       ),
-    );
+    )
+    .orderBy(desc(workoutSession.completedAt), desc(exerciseLog.id));
 
   const exerciseLogIds = rows.map((row) => row.exerciseLogId);
   const sets = exerciseLogIds.length
@@ -771,7 +764,7 @@ export async function completeWorkoutSession(
   await db
     .update(workoutSession)
     .set({ status: "completed", completedAt: new Date(), notes: input.notes, sessionRpe: input.sessionRpe })
-    .where(eq(workoutSession.id, workoutSessionId));
+    .where(and(eq(workoutSession.id, workoutSessionId), eq(workoutSession.status, "active")));
 }
 
 /**

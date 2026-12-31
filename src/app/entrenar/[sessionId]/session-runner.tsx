@@ -24,7 +24,7 @@ import {
 } from "@/workouts/progression-view";
 import { reassignOptionsFor, type ReassignOption } from "@/workouts/exercise-reassignment";
 import { isExerciseComplete, loggedSetCounts, nextUnfinishedIndex } from "@/workouts/session-finish";
-import type { PersonalRecord, PersonalRecordKind, SessionRecap } from "@/workouts/session-recap";
+import type { SessionRecap } from "@/workouts/session-recap";
 import {
   isSymptomReason,
   substitutionReasonLabelsEs,
@@ -34,6 +34,7 @@ import {
 import type { ExerciseWithLoggedSets, SetLog, WorkoutSession } from "@/workouts/workout-repository";
 
 import { AppShell } from "../../app-shell";
+import { SessionRecapCard } from "./session-recap-card";
 import { ExerciseNavigator } from "./exercise-navigator";
 import { useSetDrafts, type EditDraft, type SetDraft } from "./use-set-drafts";
 import { SubmitButton } from "../../submit-button";
@@ -1652,11 +1653,13 @@ function CompletedSessionSummary({
   }));
 
   return (
-    <AppShell activeHref="/entrenar" backTo={{ href: "/entrenar", label: "Entrenar" }}>
+    <AppShell activeHref="/entrenar" backTo={{ href: "/entrenar", label: "Entrenar" }} showBrandBar={false}>
       <header className="space-y-2">
-        <p className="text-sm font-semibold uppercase tracking-[0.22em] text-zinc-400">Día {template.dayIndex}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+          <span className="uppercase tracking-[0.18em] text-zinc-400">Día {template.dayIndex}</span>
+          <span className="text-emerald-300">Sesión completada</span>
+        </div>
         <h1 className="text-2xl font-semibold tracking-tight">{template.nameEs}</h1>
-        <p className="text-sm font-semibold text-emerald-300">Sesión completada</p>
         {session.sessionRpe !== null ? (
           <p className="text-sm leading-6 text-zinc-300">
             Esfuerzo percibido: {session.sessionRpe} — {rpeLabelsEs[session.sessionRpe as Rpe]}
@@ -1666,6 +1669,12 @@ function CompletedSessionSummary({
       </header>
 
       {recap ? <SessionRecapCard recap={recap} /> : null}
+      <Link
+        href="/progreso"
+        className="mt-4 flex min-h-12 items-center justify-center rounded-2xl bg-emerald-300 px-4 text-sm font-semibold text-zinc-950 focus-visible:ring-2 focus-visible:ring-emerald-100"
+      >
+        Ver mi progreso
+      </Link>
 
       <div className="mt-6 grid gap-3 pb-10">
         {exercises.map((exercise) => (
@@ -1793,72 +1802,6 @@ function ReopenSessionPanel({
           </button>
         </>
       )}
-    </div>
-  );
-}
-
-/**
- * Duration, sets, and volume are all trivially available from what was just
- * logged; the improvement line reuses computeExerciseImprovement verbatim
- * (via buildExerciseImprovements) rather than a second comparison. Honest by
- * construction — no claimed personal record here, since that needs an
- * all-time-best query this app doesn't have yet. No colour coding either:
- * the app's own rule reserves colour for pain, not for "didn't improve."
- */
-function SessionRecapCard({ recap }: { recap: SessionRecap }) {
-  return (
-    <section className="mt-5 rounded-3xl bg-zinc-900 p-4 ring-1 ring-zinc-800" aria-label="Resumen de la sesión">
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <RecapTile label="Duración" value={recap.durationMinutes !== null ? `${recap.durationMinutes} min` : "—"} />
-        <RecapTile label="Series completadas" value={String(recap.completedSetCount)} />
-        <RecapTile label="Volumen" value={formatKg(recap.totalVolumeLoadKg, 0)} />
-      </div>
-      {recap.personalRecords.length > 0 ? <PersonalRecordsBanner records={recap.personalRecords} /> : null}
-      {recap.comparableCount > 0 ? (
-        <p className="mt-3 text-sm leading-6 text-zinc-300">
-          {recap.improvedCount} de {recap.comparableCount}{" "}
-          {recap.comparableCount === 1 ? "ejercicio mejoró" : "ejercicios mejoraron"} vs. tu sesión anterior.
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-/** Also used by the finish screen, so the two read as the same object. */
-export function RecapTile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl bg-zinc-950 px-2 py-3 ring-1 ring-zinc-800">
-      <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-zinc-400">{label}</p>
-      <p className="mt-1 text-sm font-semibold text-zinc-100">{value}</p>
-    </div>
-  );
-}
-
-const PERSONAL_RECORD_LABEL_ES: Record<PersonalRecordKind, string> = {
-  volume_load: "volumen",
-  estimated_1rm: "1RM estimado",
-};
-
-/**
- * Every entry here already beat the athlete's entire prior history for that
- * exercise (see findPersonalRecords), not just their last session — the same
- * emerald status-banner treatment the "Guardado" confirmation elsewhere in
- * the app uses, not a new achievement colour. Colour is reserved for pain;
- * this reuses the app's one existing "good news" tint rather than inventing
- * a badge/gamification style.
- */
-function PersonalRecordsBanner({ records }: { records: PersonalRecord[] }) {
-  return (
-    <div className="mt-3 rounded-2xl bg-emerald-300/10 p-3 ring-1 ring-emerald-400/30">
-      <p className="text-sm font-semibold text-emerald-300">Nuevo récord personal</p>
-      <ul className="mt-1 grid gap-0.5 text-sm text-zinc-200">
-        {records.map((record) => (
-          <li key={`${record.exerciseNameEs}:${record.kind}`}>
-            {record.exerciseNameEs} — {PERSONAL_RECORD_LABEL_ES[record.kind]}:{" "}
-            {formatKg(record.valueKg, record.kind === "volume_load" ? 0 : 1)}
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

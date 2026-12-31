@@ -20,19 +20,23 @@ After 105 seconds the same slot reads **Guardar set 3**. A quiet **Descanso cump
 
 The key question on return is “Did I already log that?” A confirmed receipt answers it even after the countdown disappears. For unilateral work, label both sides explicitly, e.g. **Guardada · Izquierda 2/3** and **Ahora · Derecha 2/3**. Use the runner's side selection and pain-aware targets. Keep any pain warning visible ahead of the target. At the exercise boundary, show the pain question and next exercise instead of inventing another set. Keep extra sets opt-in.
 
-### First change — make elapsed time reliable
+### Rest across interruptions
 
-In `session-runner.tsx`, `useRestTimer` subtracts one per timeout. Suspended callbacks lose elapsed time. The skip button also occupies the save slot, so stale time blocks the normal action. Preserve that stable layout and the existing exercise-change reset in the first patch.
+The phone can suspend a tab for the entire rest. Use elapsed time since submission once the save succeeds. A failed save, edit or return to the page must never start a fresh rest.
 
-1. Capture the submission time per attempt. Activate its deadline only after a successful new set save. This counts network delay and a lock during submission. Discard failed attempts. An edit or rerender must never start a rest.
-2. Compute `max(0, ceil((deadlineMs - Date.now()) / 1000))` on each tick, on becoming visible, on focus and on pageshow. Reconcile immediately on success too. Clear callbacks and listeners on skip, expiry, exercise change and unmount. Ignore stale responses. Announce completion once, without reading every second aloud.
 ### Same-tab recovery and adjustments
 
 The −15 and +15 buttons change only this rest. The middle button skips it. Reducing the rest to zero never saves a set. The prescribed rest stays unchanged.
 
 Store one deadline per session in session storage with the exercise and saved set IDs. On reload, require an active session, unexpired deadline and matching last set on that exercise. Restore even after the final set so the pain prompt stays in context. An explicit link to a different exercise takes priority. Skipping, switching exercise, deleting the saved set or finishing invalidates recovery. If storage is blocked or lost, the in-memory countdown still works while the page lives.
 
-On iPhone, add 15 seconds, reload the same tab, subtract 15 seconds and check that elapsed time was counted throughout. Skip and reload again. Repeat on the last set of an exercise. Closing the tab, moving devices and locked-screen alerts are outside this behavior. The project has no service worker or push subscription flow. Evaluate alert delivery separately before requesting notification permissions.
+On iPhone, add 15 seconds, reload the same tab, subtract 15 seconds and check that elapsed time was counted throughout. Skip and reload again. Repeat on the last set of an exercise. Closing the tab, moving devices and locked-screen alerts are outside this behavior.
+
+### Locked-screen alerts
+
+[WebKit’s iPhone Web Push requirements](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) include a Home Screen web app and an explicit user gesture to request permission. [Push delivery](https://developer.mozilla.org/en-US/docs/Web/API/Push_API) needs a subscription and a sender. A suspended page cannot reliably trigger the alert itself.
+
+Before adding opt-in alerts, validate a free scheduling service against real iPhone delivery delays. Tie each alert to the saved set and current deadline. Replace the pending alert on adjustment and cancel it on skip, exercise change, deletion or completion. Suppress stale deliveries and keep workout details off the lock screen. The in-app clock must work even if permission is denied.
 
 ### Acceptance and field test
 

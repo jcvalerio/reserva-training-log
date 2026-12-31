@@ -51,6 +51,12 @@ describe("computeExerciseImprovement", () => {
     expect(result.signals).not.toContain("volume_load");
   });
 
+  it("distinguishes an unanswered pain question from a reported zero", () => {
+    const prior = [buildSet({ painScore: 4 })];
+    expect(computeExerciseImprovement([buildSet({ painScore: null })], prior, false).signals).not.toContain("pain");
+    expect(computeExerciseImprovement([buildSet({ painScore: 0 })], prior, false).signals).toContain("pain");
+  });
+
   it("flags pain improvement when max pain drops by >=2 at a maintained workload", () => {
     const previous = [buildSet({ actualWeightKg: "80.00", actualReps: 10, painScore: 4 })];
     const latest = [buildSet({ actualWeightKg: "80.00", actualReps: 10, painScore: 1 })];

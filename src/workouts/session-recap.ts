@@ -1,8 +1,15 @@
-import { bestEstimated1Rm, totalVolumeLoadKg, type ExerciseImprovementRow } from "./improvement";
+import {
+  bestEstimated1Rm,
+  computeExerciseImprovement,
+  totalVolumeLoadKg,
+  type ExerciseImprovement,
+  type ImprovementSignal,
+} from "./improvement";
 import { isStrengthSetLog, toStrengthSetLog, type SetLog } from "./set-log-view";
 
 export type SessionRecapExercise = {
   exerciseNameEs: string;
+  isUnilateral?: boolean;
   prescriptionType: "strength" | "duration";
   loggedSets: SetLog[];
 };
@@ -20,7 +27,15 @@ export type PersonalRecord = {
   valueKg: number;
 };
 
+export type SessionHighlight = {
+  exerciseNameEs: string;
+  signal: ImprovementSignal;
+  previous: number;
+  current: number;
+};
+
 export type SessionRecap = {
+  highlights: SessionHighlight[];
   durationMinutes: number | null;
   completedSetCount: number;
   totalVolumeLoadKg: number;
@@ -58,9 +73,6 @@ export function findPersonalRecords(
       continue;
     }
 
-    // Same guard as above, applied to both sides of the comparison. A record
-    // claimed against history we cannot read would be meaningless even if it
-    // did not throw.
     if (
       !exercise.loggedSets.every(isStrengthSetLog) ||
       !priorInstances.every((sets) => sets.every(isStrengthSetLog))
@@ -91,43 +103,49 @@ export function findPersonalRecords(
   return records;
 }
 
-/**
- * The post-workout recap: duration, sets, volume (all trivially available
- * from what was just logged), how many of this session's exercises improved
- * versus the athlete's previous instance of each (reusing
- * buildExerciseImprovements' output verbatim), and any all-time personal
- * records this session set. Honest by construction: every number here is
- * either a plain count/sum of what was just logged, the same 5% improvement
- * definition already used on /progreso, or a real all-time-best comparison —
- * never a claimed record without the data to back it.
- */
+function selectHighlight(exerciseNameEs: string, result: ExerciseImprovement): SessionHighlight | null {
+  const metrics: Record<ImprovementSignal, [number | null, number | null]> = {
+    pain: [result.previousMaxPain, result.latestMaxPain],
+    reps_at_load: [result.previousAvgReps, result.latestAvgReps],
+    load_at_reps: [result.previousAvgWeightKg, result.latestAvgWeightKg],
+    asymmetry_performance: [result.previousAsymmetryGapKg, result.latestAsymmetryGapKg],
+    estimated_1rm: [result.previousEstimated1RmKg, result.latestEstimated1RmKg],
+    volume_load: [result.previousVolumeLoadKg, result.latestVolumeLoadKg],
+  };
+  for (const signal of Object.keys(metrics) as ImprovementSignal[]) {
+    const [previous, current] = metrics[signal];
+    if (result.signals.includes(signal) && previous !== null && current !== null) {
+      return { exerciseNameEs, signal, previous, current };
+    }
+  }
+  return null;
+}
+
+function compareWithPrevious(
+  exercises: SessionRecapExercise[],
+  history: ReadonlyMap<string, SetLog[][]>,
+) {
+  let comparableCount = 0;
+  const highlights: SessionHighlight[] = [];
+  for (const exercise of exercises) {
+    const previous = history.get(exercise.exerciseNameEs)?.[0];
+    const current = exercise.loggedSets;
+    if (exercise.prescriptionType !== "strength" || !current.length || !previous?.length) continue;
+    if (!current.every(isStrengthSetLog) || !previous.every(isStrengthSetLog)) continue;
+    comparableCount++;
+    const result = computeExerciseImprovement(current, previous, exercise.isUnilateral ?? false);
+    const highlight = selectHighlight(exercise.exerciseNameEs, result);
+    if (highlight) highlights.push(highlight);
+  }
+  return { comparableCount, highlights };
+}
+
 export function buildSessionRecap(
   exercises: SessionRecapExercise[],
   session: SessionRecapSession,
-  improvementRows: ExerciseImprovementRow[],
   priorInstancesByName: ReadonlyMap<string, SetLog[][]> = new Map(),
 ): SessionRecap {
-  const sessionExerciseNames = new Set(exercises.map((exercise) => exercise.exerciseNameEs));
-  // buildExerciseImprovements is keyed by exercise name across the athlete's
-  // whole history, not this session — matching by name AND by this
-  // session's own completedAt confirms the "latest" instance it picked is
-  // actually the one just finished, not a same-named exercise from some
-  // other completed session.
-  const comparable = improvementRows.filter(
-    (row) =>
-      sessionExerciseNames.has(row.exerciseNameEs) &&
-      row.latestCompletedAt !== null &&
-      session.completedAt !== null &&
-      row.latestCompletedAt.getTime() === session.completedAt.getTime(),
-  );
-
-  // `prescriptionType === "strength"` does not guarantee strength-shaped sets:
-  // a plan reorder used to rewrite a prescription row in place, leaving a row
-  // typed "strength" owning sets logged when it was a duration exercise (see
-  // plan-prescription-writes.ts). Mapping toStrengthSetLog over those threw
-  // and blanked the page. An exercise we cannot read contributes no volume —
-  // deliberately skipping the whole exercise rather than filtering its sets,
-  // since a partial set list understates volume load while looking complete.
+  const { comparableCount, highlights } = compareWithPrevious(exercises, priorInstancesByName);
   const strengthSets = exercises
     .filter((exercise) => exercise.prescriptionType === "strength" && exercise.loggedSets.every(isStrengthSetLog))
     .flatMap((exercise) => exercise.loggedSets.map(toStrengthSetLog));
@@ -139,8 +157,9 @@ export function buildSessionRecap(
         : null,
     completedSetCount: exercises.reduce((total, exercise) => total + exercise.loggedSets.length, 0),
     totalVolumeLoadKg: totalVolumeLoadKg(strengthSets),
-    comparableCount: comparable.length,
-    improvedCount: comparable.filter((row) => row.improvement.improved).length,
+    comparableCount,
+    highlights,
+    improvedCount: highlights.length,
     personalRecords: findPersonalRecords(exercises, priorInstancesByName),
   };
 }

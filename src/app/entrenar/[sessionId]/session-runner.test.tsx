@@ -116,6 +116,7 @@ function buildRecap(overrides: Partial<SessionRecap> = {}): SessionRecap {
     comparableCount: 0,
     improvedCount: 0,
     personalRecords: [],
+    highlights: [],
     ...overrides,
   };
 }
@@ -767,7 +768,7 @@ describe("SessionRunner", () => {
     expect(within(card).getByText("54 min")).toBeVisible();
     expect(within(card).getByText("18")).toBeVisible();
     expect(within(card).getByText("4120kg")).toBeVisible();
-    expect(within(card).getByText("3 de 6 ejercicios mejoraron vs. tu sesión anterior.")).toBeVisible();
+    expect(within(card).getByText("Mejoraste en 3 de 6 ejercicios")).toBeVisible();
   });
 
   it("uses the singular form for exactly one comparable exercise", () => {
@@ -776,7 +777,7 @@ describe("SessionRunner", () => {
 
     renderRunner({ exercises: [exercise], session: buildSession({ status: "completed" }), recap });
 
-    expect(screen.getByText("1 de 1 ejercicio mejoró vs. tu sesión anterior.")).toBeVisible();
+    expect(screen.getByText("Mejoraste en un ejercicio")).toBeVisible();
   });
 
   it("omits the improvement line when no exercise had a previous instance to compare against", () => {
@@ -784,7 +785,20 @@ describe("SessionRunner", () => {
 
     renderRunner({ exercises: [exercise], session: buildSession({ status: "completed" }), recap: buildRecap() });
 
-    expect(screen.queryByText(/vs\. tu sesión anterior/)).toBeNull();
+    expect(screen.queryByText(/Frente a la última vez/)).toBeNull();
+  });
+
+  it("shows before and after values and a direct path to progress", () => {
+    renderRunner({
+      exercises: [buildExercise({ loggedSets: [buildSet()] })],
+      session: buildSession({ status: "completed" }),
+      recap: buildRecap({ comparableCount: 1, improvedCount: 1, highlights: [
+        { exerciseNameEs: "Prensa de piernas", previous: 8, current: 10, signal: "reps_at_load" },
+      ] }),
+    });
+    const card = screen.getByRole("region", { name: "Resumen de la sesión" });
+    expect(within(card).getByText("Reps promedio con carga similar").closest("li")).toHaveTextContent(/8 reps.*10 reps/);
+    expect(screen.getByRole("link", { name: "Ver mi progreso" })).toHaveAttribute("href", "/progreso");
   });
 
   it("shows a dash for duration when the recap couldn't compute it", () => {
@@ -819,9 +833,9 @@ describe("SessionRunner", () => {
 
     renderRunner({ exercises: [exercise], session: buildSession({ status: "completed" }), recap });
 
-    expect(screen.getByText("Nuevo récord personal")).toBeVisible();
-    expect(screen.getByText("Prensa de piernas — volumen: 880kg")).toBeVisible();
-    expect(screen.getByText("Sentadilla — 1RM estimado: 112.5kg")).toBeVisible();
+    expect(screen.getByText("2 récords personales")).toBeVisible();
+    expect(screen.getByText("Prensa de piernas · volumen").closest("li")).toHaveTextContent("880kg");
+    expect(screen.getByText("Sentadilla · 1RM estimado").closest("li")).toHaveTextContent("112.5kg");
   });
 
   it("shows previous performance and a suggestion, prefilling weight/reps from it, before the first set is logged", () => {

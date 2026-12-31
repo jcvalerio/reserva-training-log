@@ -92,7 +92,9 @@ export function computeExerciseImprovement(
     signals.push("volume_load");
   }
 
-  if (previousMaxPain - latestMaxPain >= 2 && latestVolumeLoadKg >= previousVolumeLoadKg * (1 - IMPROVEMENT_RATIO)) {
+  const painReported = latestSets.some(set => set.painScore !== null);
+  const maintainedWorkload = latestVolumeLoadKg >= previousVolumeLoadKg * (1 - IMPROVEMENT_RATIO);
+  if (painReported && previousMaxPain - latestMaxPain >= 2 && maintainedWorkload) {
     signals.push("pain");
   }
 
