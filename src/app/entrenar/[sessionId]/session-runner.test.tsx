@@ -2803,3 +2803,27 @@ it("prefills the matching pin, suggests reps and lets the athlete override the w
   fireEvent.click(screen.getByRole("button", { name: "Peso anterior de la torre" }));
   expect(weight).toHaveValue(50);
 });
+
+it("keeps an unsaved stack open on returning to the same exercise", () => {
+  const exercises = [buildExercise(), buildExercise({ id: "b", exerciseNameEs: "Remo" })];
+  renderRunner({ exercises });
+  const summary = screen.getByText("Configurar torre con pin").closest("summary")!;
+  fireEvent.click(summary);
+  const step = screen.getByLabelText("Salto entre posiciones");
+  fireEvent.change(step, { target: { value: "7" } });
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente ejercicio" }));
+  expect(step).not.toBeVisible();
+  const other = screen.getByRole("spinbutton", { name: "Salto entre posiciones" });
+  expect(other).not.toBe(step);
+  expect(other).toHaveValue(null);
+  fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
+  expect(step).toBeVisible();
+  expect(step).toHaveValue(7);
+  expect(screen.getByText("Sin guardar")).toBeVisible();
+});
+
+it("keeps stack configuration reachable after choosing plates on a machine", () => {
+  renderRunner({ exercises: [buildExercise({ loadingModel: "plate_loaded" })] });
+  fireEvent.click(screen.getByText("Cambiar a torre con pin"));
+  expect(screen.getByText("Guardar torre")).toBeVisible();
+});

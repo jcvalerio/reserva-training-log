@@ -6,7 +6,7 @@ import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { formatKg, formatRestTime, roundKgValue } from "@/lib/format";
 
 import type { SetLoadingModelAction, SetPlateBuildAction } from "./plate-actions";
-import { StackPanel } from "./stack-panel";
+import { StackPanels } from "./stack-panel";
 import { stackLabel, stackLoadAt, stepStack, type PinStack } from "@/training/pin-stack";
 import { resolveLoadTarget } from "@/workouts/load-target";
 import { PlateBuildSection, PlateStepLine } from "./plate-panel";
@@ -408,12 +408,6 @@ export function SessionRunner({
   const repsFirstIncrease = target?.repsFirst ?? false;
   const suggestedWeightKg = target?.weightKg;
   const stack = currentExercise.stack;
-  const canConfigureStack = !isDuration && (
-    currentExercise.loadingModel === "stack" ||
-    ((currentExercise.loadingModel === null || currentExercise.loadingModel === "other") &&
-      (currentExercise.loadMechanism === "machine" || currentExercise.loadMechanism === null))
-  );
-
   // What the bar will actually weigh, when the athlete has told us what is on
   // it. 3 x 45 lb is 122.47 kg; someone who typed 122 last week was rounding a
   // conversion by hand, and this is the whole reason the recorded build earns
@@ -1073,10 +1067,8 @@ export function SessionRunner({
         {suggestionPanel}
         {previousSessionPanel}
         {plateSection}
-        {canConfigureStack && (
-          <StackPanel key={currentExercise.id} stack={stack} exerciseName={currentExercise.exerciseNameEs}
-            sessionId={session.id} action={setLoadingModelAction} />
-        )}
+        <StackPanels exercises={exercises} currentId={currentExercise.id}
+          sessionId={session.id} action={setLoadingModelAction} />
         {detailsSection}
         {sessionInfoPanel}
       </div>
