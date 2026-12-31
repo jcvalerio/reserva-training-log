@@ -2390,7 +2390,7 @@ describe("SessionRunner — what to put on the bar", () => {
     });
     renderRunner({ exercises: [recorded] });
 
-    const summary = screen.getByText("Discos").closest("summary")!;
+    const summary = screen.getByText("Configuración de carga").closest("summary")!;
     expect(summary).toHaveTextContent("3 × 45 lb por lado");
     expect(summary).toHaveTextContent("122.5kg");
     expect(summary.closest("details")).not.toHaveAttribute("open");
@@ -2405,7 +2405,7 @@ describe("SessionRunner — what to put on the bar", () => {
   it("names no weight on the summary until a build has been recorded", () => {
     renderRunner({ exercises: [hipThrust()] });
 
-    const summary = screen.getByText("Registrar los discos").closest("summary")!;
+    const summary = screen.getByText("Configuración de carga").closest("summary")!;
     expect(summary).not.toHaveTextContent(/kg/);
     expect(summary).not.toHaveTextContent(/lb/);
   });
@@ -2769,7 +2769,8 @@ describe("SessionRunner — what to put on the bar", () => {
         exercises: [firstTime({ loadingModel: null, loadAssist: null, hasPlateInventory: true })],
       });
 
-      expect(screen.getByRole("button", { name: "Sí, con discos" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Discos" }));
+      expect(screen.getByRole("button", { name: "Usar discos" })).toBeInTheDocument();
     });
   });
 
@@ -2781,4 +2782,93 @@ describe("SessionRunner — what to put on the bar", () => {
     expect(screen.queryByText("Armar desde cero")).not.toBeInTheDocument();
     expect(screen.queryByText("discos en total, sin contar la barra")).not.toBeInTheDocument();
   });
+});
+
+it("prefills the matching pin, suggests reps and lets the athlete override the weight", () => {
+  const exercise = buildExercise({
+    loadingModel: "stack",
+    stack: { increment: { value: 5, unit: "kg" }, addOn: null },
+    previousPerformance: {
+      sessionId: "previous", prescriptionType: "strength", targetRepMax: 10, targetSets: 1, isUnilateral: false,
+      sets: [buildSet({ actualWeightKg: "50.00", actualReps: 10, rir: 2, painScore: 0 })],
+    },
+  });
+  renderRunner({ exercises: [exercise] });
+  const weight = screen.getByLabelText("Peso (kg)");
+  expect(weight).toHaveValue(50);
+  expect(screen.getByText("Añade una repetición")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Peso siguiente de la torre" }));
+  expect(weight).toHaveValue(55);
+  fireEvent.change(weight, { target: { value: "51" } });
+  expect(screen.getByText(/Peso fuera de los saltos/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Peso anterior de la torre" }));
+  expect(weight).toHaveValue(50);
+});
+
+it("keeps an unsaved stack open on returning to the same exercise", () => {
+  const exercises = [buildExercise(), buildExercise({ id: "b", exerciseNameEs: "Remo" })];
+  renderRunner({ exercises });
+  const summary = screen.getByText("Configuración de carga").closest("summary")!;
+  fireEvent.click(summary);
+  fireEvent.click(screen.getByRole("button", { name: "Torre con pin" }));
+  const step = screen.getByLabelText("Salto entre posiciones");
+  fireEvent.change(step, { target: { value: "7" } });
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente ejercicio" }));
+  expect(step).not.toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Torre con pin" }));
+  const other = screen.getByRole("spinbutton", { name: "Salto entre posiciones" });
+  expect(other).not.toBe(step);
+  expect(other).toHaveValue(null);
+  fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
+  expect(step).toBeVisible();
+  expect(step).toHaveValue(7);
+  expect(summary).toHaveTextContent("Sin guardar");
+});
+
+it("keeps stack configuration reachable after choosing plates on a machine", () => {
+  renderRunner({ exercises: [buildExercise({ loadingModel: "plate_loaded" })] });
+  fireEvent.click(screen.getByText("Configuración de carga"));
+  fireEvent.click(screen.getByRole("button", { name: "Torre con pin" }));
+  expect(screen.getByText("Guardar torre")).toBeVisible();
+});
+
+it("switches from pins to plates to manual and restores the saved pin settings", async () => {
+  const stack = { increment: { value: 5, unit: "kg" as const }, addOn: { value: 2.5, unit: "kg" as const } };
+  const machine = buildExercise({ hasPlateInventory: true, loadingModel: "stack", stack });
+  const submitted: FormData[] = [];
+  const save = async (_state: SetLoadingModelActionState, form: FormData): Promise<SetLoadingModelActionState> => {
+    submitted.push(form);
+    return { status: "saved" };
+  };
+  const props = (exercise: ExerciseWithLoggedSets) => ({ exercises: [exercise], setLoadingModelAction: save });
+  const view = renderRunner(props(machine));
+  const tap = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(screen.getByText("Configuración de carga"));
+  tap("Discos");
+  expect(submitted).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Peso siguiente de la torre" })).toBeVisible();
+  tap("Usar discos");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Torre con pin" })).toBeEnabled());
+  expect(submitted[0]?.get("loadingModel")).toBe("plate_loaded");
+  expect(submitted[0].has("incrementValue")).toBe(false);
+  const inactive = { ...machine, stack: null, inactiveStack: stack };
+  view.rerender(runnerElement(props({ ...inactive, loadingModel: "plate_loaded", loadAssist: buildLoadAssist({
+    loadingModel: "plate_loaded", loadMechanism: "machine", isCompound: true, lastWeightKg: 50,
+    inventory: [{ value: 5, unit: "kg" }],
+  }) })));
+  expect(screen.getByText("Armar desde cero")).toBeVisible();
+  tap("Peso manual");
+  tap("Usar peso manual");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Torre con pin" })).toBeEnabled());
+  expect(submitted[1]?.get("loadingModel")).toBe("other");
+  view.rerender(runnerElement(props({ ...inactive, loadingModel: "other" })));
+  expect(screen.queryByText("Armar desde cero")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Peso siguiente de la torre" })).toBeNull();
+  tap("Torre con pin");
+  expect(screen.getByLabelText("Salto entre posiciones")).toHaveValue(5);
+  expect(screen.getByLabelText("Pesa adicional (opcional)")).toHaveValue(2.5);
+  tap("Guardar torre");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Torre con pin" })).toBeEnabled());
+  expect(submitted[2]?.get("loadingModel")).toBe("stack");
+  expect(submitted[2].get("addOnValue")).toBe("2.5");
 });

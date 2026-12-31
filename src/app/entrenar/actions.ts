@@ -12,6 +12,7 @@ import {
   saveExerciseSetup,
 } from "@/training/gym-repository";
 import { normalizeExerciseName } from "@/training/muscle-taxonomy";
+import { parseStack } from "@/training/pin-stack-schema";
 import { parsePlateBuild } from "@/training/plate-build";
 import { loadingModels, type LoadingModel } from "@/training/plate-math";
 import {
@@ -598,20 +599,11 @@ export async function reopenSessionAction(
 }
 
 
-export type SetLoadingModelActionState = { status: "idle" } | { status: "error"; message: string };
+export type SetLoadingModelActionState =
+  | { status: "idle" }
+  | { status: "saved" }
+  | { status: "error"; message: string };
 
-/**
- * The one-tap "¿lleva discos?" from inside a session.
- *
- * It exists here rather than only on a settings screen because the moment you
- * discover the app does not know how a machine loads is the moment you are
- * standing in front of it. Sending someone to /perfil mid-session to answer a
- * yes/no question is how a feature goes unused.
- *
- * A "no" is recorded as a real answer ("other"), not left null — otherwise the
- * question reappears every session and becomes noise. Same reasoning as
- * storing a real 0 for "no pain".
- */
 export async function setExerciseLoadingModelAction(
   _previousState: SetLoadingModelActionState,
   formData: FormData,
@@ -631,7 +623,7 @@ export async function setExerciseLoadingModelAction(
     typeof exerciseNameEs !== "string" ||
     typeof workoutSessionId !== "string" ||
     typeof rawModel !== "string" ||
-    !(loadingModels as readonly string[]).includes(rawModel)
+    (rawModel !== "clear_stack" && !(loadingModels as readonly string[]).includes(rawModel))
   ) {
     return { status: "error", message: "No se pudo guardar cómo carga este ejercicio." };
   }
@@ -644,14 +636,19 @@ export async function setExerciseLoadingModelAction(
     return { status: "error", message: "No se pudo guardar cómo carga este ejercicio." };
   }
 
-  const gym = await getOrCreateDefaultGym(profile.id);
-  await saveExerciseSetup(profile.id, gym.id, exercise.exerciseNameEs, exercise.exerciseId, {
-    loadingModel: rawModel as LoadingModel,
-  });
+  const stack = rawModel === "stack" ? parseStack(formData) : null;
+  if (stack && !stack.success) {
+    return { status: "error", message: "Revisa el salto de la torre. La pesa adicional debe ser menor que el salto." };
+  }
 
+  const gym = await getOrCreateDefaultGym(profile.id);
+  const setup = stack || rawModel === "clear_stack"
+    ? { stack: stack?.data ?? null }
+    : { loadingModel: rawModel as LoadingModel };
+  await saveExerciseSetup(profile.id, gym.id, exercise.exerciseNameEs, exercise.exerciseId, setup);
   revalidatePath(`/entrenar/${workoutSessionId}`);
 
-  return { status: "idle" };
+  return { status: "saved" };
 }
 
 

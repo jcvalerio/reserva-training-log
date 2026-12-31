@@ -13,22 +13,9 @@ import {
 import type { ExerciseWithLoggedSets } from "@/workouts/workout-repository";
 
 import { SubmitButton } from "../../submit-button";
-import type { SetLoadingModelActionState, SetPlateBuildActionState } from "../actions";
+import type { SetPlateBuildActionState } from "../actions";
 
-import type { SetLoadingModelAction, SetPlateBuildAction } from "./plate-actions";
-
-/**
- * The plate assistant's own screen furniture, lifted out of session-runner.tsx.
- *
- * Not a stylistic split. The runner had grown past three thousand lines, and
- * these four components are the most self-contained thing in it: they talk to
- * two server actions of their own, hold their own editor state, and nothing
- * else in the file reads that state. Everything they need arrives as props.
- *
- * The two halves stay together HERE, though, and apart on screen — see
- * PlateStepLine on why the "what do I add" line lives beside the progression
- * verdict while the build editor lives in the collapsed reference section.
- */
+import type { SetPlateBuildAction } from "./plate-actions";
 
 /**
  * The decision half: what to ADD to a loaded bar, and nothing else.
@@ -87,35 +74,20 @@ export function PlateStepLine({
  */
 export function PlateBuildSection({
   assist,
-  askLoadingModel,
   exerciseNameEs,
   sessionId,
-  setLoadingModelAction,
   setPlateBuildAction,
 }: {
   assist: ExerciseWithLoggedSets["loadAssist"];
-  /** The gym has discs recorded but nobody has said whether THIS movement
-   *  uses them. Asked here rather than only on a settings screen: the moment
-   *  you notice is the moment you are stood in front of the machine. */
-  askLoadingModel: boolean;
   exerciseNameEs: string;
   sessionId: string;
-  setLoadingModelAction: SetLoadingModelAction;
   setPlateBuildAction: SetPlateBuildAction;
 }) {
   // Kept here rather than inside the editor so "Cambiar los discos" and "Yo lo
   // armo distinto" — two buttons in different branches — drive the same panel.
   const [editing, setEditing] = useState(false);
 
-  if (!assist) {
-    return askLoadingModel ? (
-      <LoadingModelQuestion
-        exerciseNameEs={exerciseNameEs}
-        sessionId={sessionId}
-        action={setLoadingModelAction}
-      />
-    ) : null;
-  }
+  if (!assist) return null;
 
   const saved = assist.savedBuild;
 
@@ -413,59 +385,4 @@ function PlateBuildEditor({
 
 function plateKey(plate: PlateDenomination): string {
   return `${plate.value}${plate.unit}`;
-}
-
-/**
- * Two buttons, no scale, no modal. A "no" writes a real answer ("other")
- * rather than staying null, so the question does not reappear every session
- * and turn into noise — the same reasoning that makes "no pain" store a 0.
- */
-function LoadingModelQuestion({
-  exerciseNameEs,
-  sessionId,
-  action,
-}: {
-  exerciseNameEs: string;
-  sessionId: string;
-  action: SetLoadingModelAction;
-}) {
-  // The state is read, not discarded. A refused write — the session resolving
-  // to nothing of this athlete's, a rejected loadingModel — used to leave the
-  // question sitting there with the tap having visibly done nothing, which
-  // reads as a dead button rather than a failure. PlateBuildEditor already
-  // says so; this is the same panel.
-  const [state, formAction] = useActionState(action, { status: "idle" } as SetLoadingModelActionState);
-
-  return (
-    <form action={formAction} className="mt-3 border-t border-zinc-800 pt-3">
-      <input type="hidden" name="workoutSessionId" value={sessionId} />
-      <input type="hidden" name="exerciseNameEs" value={exerciseNameEs} />
-      <p className="text-xs leading-5 text-zinc-400">
-        ¿Este ejercicio se carga con discos? Si me lo dices, te digo qué poner en la barra en vez de sólo un número.
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button
-          type="submit"
-          name="loadingModel"
-          value="plate_loaded"
-          className="min-h-11 flex-1 rounded-xl bg-zinc-950 px-3 text-sm font-semibold text-emerald-300 ring-1 ring-emerald-300/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-        >
-          Sí, con discos
-        </button>
-        <button
-          type="submit"
-          name="loadingModel"
-          value="other"
-          className="min-h-11 flex-1 rounded-xl bg-zinc-950 px-3 text-sm font-semibold text-zinc-300 ring-1 ring-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-        >
-          No
-        </button>
-      </div>
-      {state.status === "error" ? (
-        <p role="alert" className="mt-2 text-xs leading-5 text-amber-200">
-          {state.message}
-        </p>
-      ) : null}
-    </form>
-  );
 }

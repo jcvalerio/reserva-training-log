@@ -6,6 +6,8 @@ import { db } from "@/db";
 import { athleteGym, exerciseSetup, type AthleteGym, type ExerciseSetup } from "@/db/schema";
 import { athleteProfile } from "@/db/schema";
 import { normalizeExerciseName } from "@/training/muscle-taxonomy";
+import type { PinStack } from "@/training/pin-stack";
+import { stackColumns } from "@/training/pin-stack-schema";
 import { plateBuildFromCounts } from "@/training/plate-build";
 import type { LoadingModel, PlateCount } from "@/training/plate-math";
 import type { PlateDenomination } from "@/training/units";
@@ -155,6 +157,7 @@ export async function getExerciseSetupsForNames(
 export type ExerciseSetupInput = {
   setupNotesEs?: string | null;
   loadingModel?: LoadingModel | null;
+  stack?: PinStack | null;
   /** The per-side discs the athlete says are on the bar. `[]` clears it. */
   plateBuild?: PlateCount[] | null;
 };
@@ -180,6 +183,7 @@ export async function saveExerciseSetup(
   if ("loadingModel" in input) {
     patch.loadingModel = input.loadingModel ?? null;
   }
+  if ("stack" in input) Object.assign(patch, stackColumns(input.stack ?? null));
   if ("plateBuild" in input) {
     // The three columns are written as one unit, always. A build without its
     // total is a row every reader has to re-derive from, and a total without

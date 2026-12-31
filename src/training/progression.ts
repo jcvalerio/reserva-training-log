@@ -43,6 +43,7 @@ export type ProgressionInput = {
 
 export type ProgressionSuggestion = {
   action: ProgressionAction;
+  stop?: boolean;
   riskFlag: ProgressionRiskFlag;
   reasonEs: string;
 };
@@ -149,6 +150,7 @@ export function suggestProgression(input: ProgressionInput): ProgressionSuggesti
   if (hasNeuralReport) {
     return {
       action: "reduce_or_modify",
+      stop: true,
       riskFlag: "pain",
       reasonEs:
         "Hormigueo o adormecimiento no es agujetas: para este patrón hoy y consúltalo con un profesional antes de volver a cargarlo.",
@@ -163,6 +165,7 @@ export function suggestProgression(input: ProgressionInput): ProgressionSuggesti
   if (maxPain !== null && maxPain >= 7) {
     return {
       action: "reduce_or_modify",
+      stop: true,
       riskFlag: "pain",
       reasonEs:
         "Dolor 7 o más: detén el patrón, reduce carga y consulta a un profesional si persiste.",

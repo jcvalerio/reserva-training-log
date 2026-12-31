@@ -6,7 +6,7 @@ import { toStrengthSetLog, type SetLog } from "./set-log-view";
 
 export type LoadMechanism = "bodyweight" | "dumbbell" | "machine" | "barbell";
 
-const REDUCE_RATIO = 0.05;
+export const REDUCE_RATIO = 0.05;
 const DUMBBELL_STEP_KG = 2;
 
 /** A percentage range from docs/product/progression-rules.md, not a point. */

@@ -2,6 +2,14 @@
 
 Record decisions and lessons that change how future work should be approached. Include the constraint, the choice and its consequence. Keep routine validation and release history in the PR.
 
+## 2026-12-30 — Switching equipment should be reversible
+
+Choosing discs hid the pin controls, and returning to discs required deleting the stack setup. A lifter may use a different machine for the same exercise when the usual one is busy. Keep the active mode separate from saved equipment settings and offer all applicable modes in one place.
+
+## 2026-12-30 — A machine jump can exceed the training target
+
+From 50 kg, the next 5 kg pin doubles a planned 5% increase. Prefer another rep unless a smaller add-on fits. Keep this decision specific to the athlete’s machine at their gym. Manual entries remain valid because a different machine may have different labels.
+
 ## 2026-12-30 — A recap belongs to the date of the workout
 
 The comparison baseline is the previous performance of that exercise. A personal record must beat all performances before the workout. Including later results rewrites earlier achievements. A missing pain answer cannot establish that pain decreased, even when the display aggregate defaults to zero.
